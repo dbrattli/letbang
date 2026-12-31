@@ -1,0 +1,5 @@
+error: nothing can follow a `return`, `return!`, or `try!`
+ --> tests/errors/unreachable.rs:6:9
+  |
+6 |         let! a = Some(2);
+  |         ^^^

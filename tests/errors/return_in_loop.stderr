@@ -1,0 +1,5 @@
+error: loop bodies cannot contain `return`, `return!`, or `try!`
+ --> tests/errors/return_in_loop.rs:7:17
+  |
+7 |                 return a;
+  |                 ^^^^^^

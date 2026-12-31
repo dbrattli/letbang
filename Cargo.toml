@@ -16,10 +16,12 @@ members = ["letbang-macros"]
 resolver = "2"
 
 [dependencies]
-letbang-macros = { version = "0.1.0", path = "letbang-macros" }
+# Exact, because the macros generate calls to functions in this crate.
+letbang-macros = { version = "=0.1.0", path = "letbang-macros" }
 
 [dev-dependencies]
 futures = "0.3"
+trybuild = "1"
 
 # These contain tests of their own, which `cargo test` skips by default.
 [[example]]

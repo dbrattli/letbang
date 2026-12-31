@@ -1,0 +1,11 @@
+error: `and!` is not supported by `result!` or `option!`, which stop at the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps concurrently
+ --> tests/errors/and_unsupported.rs:6:9
+  |
+6 |         and! b = Ok(2);
+  |         ^^^
+
+error: `and!` is not supported by `result!` or `option!`, which stop at the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps concurrently
+  --> tests/errors/and_unsupported.rs:11:9
+   |
+11 |         and! b = Some(2);
+   |         ^^^

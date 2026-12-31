@@ -10,7 +10,8 @@ use syn::visit::{self, Visit};
 use syn::{Expr, Label, Lifetime};
 
 const TRY: &str = "`?` would exit this block, not the enclosing function; use `let!` instead";
-const RETURN: &str = "`return` is only supported as the final statement of the block";
+const RETURN: &str =
+    "`return` cannot be used inside an expression, only as a statement of the block";
 const LOOP_JUMP: &str = "`break` and `continue` cannot leave a computation expression's loop";
 const AWAIT: &str = "`.await` is not supported here; use `let!` in an `async_result!` block";
 

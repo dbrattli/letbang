@@ -1,0 +1,5 @@
+error: `and!` must directly follow a `let!` or another `and!`
+ --> tests/errors/and_misplaced.rs:6:9
+  |
+6 |         and! a = Ok(2);
+  |         ^^^

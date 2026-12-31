@@ -1,0 +1,13 @@
+error: unexpected end of input, expected a final `return ...;`, `return! ...;`, or `try!` form, or an `if` and `else` that all end in one
+ --> tests/errors/missing_return.rs:4:13
+  |
+4 |       let _ = option! {
+  |  _____________^
+5 | |         let! a = Some(1);
+6 | |         if a > 0 {
+7 | |             return a;
+8 | |         }
+9 | |     };
+  | |_____^
+  |
+  = note: this error originates in the macro `option` (in Nightly builds, run with -Z macro-backtrace for more info)

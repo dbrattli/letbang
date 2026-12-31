@@ -1,0 +1,5 @@
+error: in `builder!`, each branch of an `if` must either always `return` or never do so, but a branch here contains an `if` that only sometimes returns
+ --> tests/errors/return_partially.rs:6:9
+  |
+6 |         if true {
+  |         ^^

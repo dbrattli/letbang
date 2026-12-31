@@ -101,7 +101,12 @@ fn lower_bind(binding: &Binding, and_bindings: &[AndBinding], kind: DirectKind) 
     };
     match kind {
         DirectKind::Result | DirectKind::Option => {
-            syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error()
+            let error = syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error();
+            // Still declares the names, so that later uses are not reported too.
+            let declarations = std::iter::once(binding)
+                .chain(and_bindings.iter().map(|and_binding| &and_binding.binding))
+                .map(|binding| declare(binding, &kind.run_step(&binding.expression)));
+            quote! { #error #(#declarations)* }
         }
         DirectKind::AsyncResult => lower_concurrent_group(binding, and_bindings),
         DirectKind::Validation => lower_validation_group(binding, and_bindings),

@@ -1,0 +1,5 @@
+error: `yield` is only supported by `builder!`, with a builder for sequences
+ --> tests/errors/yield_unsupported.rs:5:9
+  |
+5 |         yield 1;
+  |         ^^^^^
