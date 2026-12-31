@@ -212,6 +212,9 @@ assert_eq!(recovered, Ok(7));
   checked.
 - **Partial returns in `builder!`:** a branch of an `if` or `match` must either always `return`
   or never do so.
+- **Long `builder!` blocks:** steps nest, so a block with more than about 125 of
+  them reaches the compiler's recursion limit. Split it, or raise the limit with
+  `#![recursion_limit = "256"]` at the top of your crate.
 - **F# features:** `use!`, `try`/`finally`, and custom operations are not
   implemented.
 

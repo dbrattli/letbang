@@ -4,6 +4,11 @@
 //! items. `builder!` only needs the methods for the forms that a block uses, so
 //! this builder simply defines those.
 //!
+//! Every part of a sequence is a boxed iterator, so this is slower than a plain
+//! iterator chain. Avoid recursion with `yield!` at the end to produce a long
+//! sequence: each item passes through every level above it, so the time grows with
+//! the square of the length. Use a loop instead.
+//!
 //! Run it with `cargo run --example seq_builder`.
 
 use std::iter;
