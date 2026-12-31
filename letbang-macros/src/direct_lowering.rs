@@ -131,51 +131,39 @@ fn lower_concurrent_group(binding: &Binding, and_bindings: &[AndBinding]) -> Tok
     }
 }
 
-/// Runs every step before looking at any outcome, then merges the outcomes.
-fn lower_validation_group(binding: &Binding, and_bindings: &[AndBinding]) -> TokenStream2 {
-    let crate_path = letbang_path();
-    let (first_step, binding) = run_ahead(binding, 0);
-    let (steps, and_bindings): (Vec<_>, Vec<_>) = and_bindings
-        .iter()
-        .zip(1..)
-        .map(|(and_binding, index)| {
-            let keyword = and_binding.keyword.clone();
-            let (step, binding) = run_ahead(&and_binding.binding, index);
-            (step, AndBinding { keyword, binding })
-        })
-        .unzip();
-    let value = format_ident!("__ce_merged", span = Span::mixed_site());
-    let BindingGroup {
-        computation,
-        declarations,
-    } = merge_group(&binding, &and_bindings, &value, &|span, left, right| {
-        quote_spanned! {span=> #crate_path::__private::merge_validations(#left, #right) }
-    });
-    let merged = DirectKind::Validation.unwrap(&computation, Span::mixed_site());
-
-    quote! {
-        #first_step
-        #(#steps)*
-        let #value = #merged;
-        #declarations
-    }
-}
-
-/// A statement that runs a validation step, and a binding to its outcome.
+/// Runs every step, collecting the errors in one list, and then binds the values.
 ///
 /// A statement for each step drops its temporaries before the next one runs.
-fn run_ahead(binding: &Binding, index: usize) -> (TokenStream2, Binding) {
-    let outcome = format_ident!(
-        "__ce_outcome_{index}",
-        span = located_at(&binding.expression)
-    );
-    let evaluated = DirectKind::Validation.evaluate(&binding.expression);
-    let binding = Binding {
-        pattern: binding.pattern.clone(),
-        annotation: binding.annotation.clone(),
-        expression: syn::parse_quote!(#outcome),
-    };
-    (quote! { let #outcome = #evaluated; }, binding)
+fn lower_validation_group(binding: &Binding, and_bindings: &[AndBinding]) -> TokenStream2 {
+    let crate_path = letbang_path();
+    let errors = format_ident!("__ce_errors", span = Span::mixed_site());
+    let bindings: Vec<_> = std::iter::once(binding)
+        .chain(and_bindings.iter().map(|and_binding| &and_binding.binding))
+        .collect();
+    let values: Vec<_> = (0..bindings.len())
+        .map(|index| format_ident!("__ce_value_{index}", span = Span::mixed_site()))
+        .collect();
+    let steps = bindings.iter().zip(&values).map(|(binding, value)| {
+        let step = &binding.expression;
+        let span = located_at(step);
+        quote_spanned! {span=>
+            let #value = #crate_path::__private::collect_errors(&mut #errors, #step);
+        }
+    });
+    let declarations = bindings
+        .iter()
+        .zip(&values)
+        .map(|(binding, value)| declare(binding, &quote!(#value)));
+
+    quote! {
+        let mut #errors = ::std::vec::Vec::new();
+        #(#steps)*
+        let (#(#values,)*) = match (#(#values,)*) {
+            (#(::core::option::Option::Some(#values),)*) => (#(#values,)*),
+            _ => return ::core::result::Result::Err(#errors),
+        };
+        #(#declarations)*
+    }
 }
 
 fn lower_try_with(

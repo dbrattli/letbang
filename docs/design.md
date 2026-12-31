@@ -24,9 +24,8 @@ values, and temporaries such as lock guards are dropped after each step. An
 `async` block is already lazy, and the compiler works out whether its future is
 `Send`.
 
-With `and!`, `validation!` runs each step in a statement of its own and then
-merges the outcomes, while `async_result!` joins the futures and awaits them
-together.
+With `and!`, `validation!` runs each step in a statement of its own and collects the
+errors in one list, while `async_result!` joins the futures and awaits them together.
 
 **Builder lowering** is used by `builder!`. Each step becomes a method call on the
 builder, with the rest of the block as a closure:

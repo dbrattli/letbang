@@ -14,11 +14,23 @@ pub type Validation<T, E> = Result<T, Vec<E>>;
 )]
 pub trait IntoErrors<E> {
     fn into_errors(self) -> Vec<E>;
+
+    /// Adds the errors to those already collected.
+    fn append_to(self, errors: &mut Vec<E>)
+    where
+        Self: Sized,
+    {
+        errors.extend(self.into_errors());
+    }
 }
 
 impl<E> IntoErrors<E> for E {
     fn into_errors(self) -> Vec<E> {
         vec![self]
+    }
+
+    fn append_to(self, errors: &mut Vec<E>) {
+        errors.push(self);
     }
 }
 
@@ -36,17 +48,19 @@ where
     result.map_err(X::into_errors)
 }
 
-/// Combines two validations, with the errors of `left` first.
-pub fn merge_validations<T, U, E>(
-    left: Validation<T, E>,
-    right: Validation<U, E>,
-) -> Validation<(T, U), E> {
-    match (left, right) {
-        (Ok(left), Ok(right)) => Ok((left, right)),
-        (Err(mut errors), Err(more)) => {
-            errors.extend(more);
-            Err(errors)
+/// The value of a step, or `None` after adding its errors to `errors`.
+///
+/// `errors` comes first so that the compiler knows its type before it checks the
+/// step, and then reports a wrong error type at the step.
+pub fn collect_errors<T, X, E>(errors: &mut Vec<E>, result: Result<T, X>) -> Option<T>
+where
+    X: IntoErrors<E>,
+{
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            error.append_to(errors);
+            None
         }
-        (Err(errors), Ok(_)) | (Ok(_), Err(errors)) => Err(errors),
     }
 }

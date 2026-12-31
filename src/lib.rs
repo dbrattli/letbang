@@ -16,5 +16,5 @@ pub use validation::{IntoErrors, Validation};
 #[doc(hidden)]
 pub mod __private {
     pub use crate::merge::merge as merge_futures;
-    pub use crate::validation::{into_validation, merge_validations};
+    pub use crate::validation::{collect_errors, into_validation};
 }
