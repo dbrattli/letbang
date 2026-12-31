@@ -13,6 +13,7 @@ enum StatementKind {
     For,
     Try,
     Return,
+    Yield,
     And,
     Unknown,
 }
@@ -53,12 +54,41 @@ pub(crate) enum Statement {
         pattern: Pat,
         handler: Vec<Statement>,
     },
+    Yield {
+        keyword: Token![yield],
+        value: Expr,
+    },
+    YieldFrom {
+        keyword: Token![yield],
+        sequence: Expr,
+    },
     Return {
         value: Expr,
     },
     ReturnComputation {
         computation: Expr,
     },
+}
+
+impl Statement {
+    /// Whether this is a `yield` or `yield!`, or a loop or `try!` containing one.
+    fn yields(&self) -> bool {
+        match self {
+            Self::Yield { .. } | Self::YieldFrom { .. } => true,
+            Self::While { body, .. } | Self::For { body, .. } => contains_yield(body),
+            Self::TryWith { body, handler, .. } => contains_yield(body) || contains_yield(handler),
+            Self::Let(_)
+            | Self::Bind { .. }
+            | Self::Do { .. }
+            | Self::Return { .. }
+            | Self::ReturnComputation { .. } => false,
+        }
+    }
+}
+
+/// Whether the statements produce a sequence, which needs no final `return`.
+pub(crate) fn contains_yield(statements: &[Statement]) -> bool {
+    statements.iter().any(Statement::yields)
 }
 
 pub(crate) struct CeBody {
@@ -85,6 +115,7 @@ fn statement_kind(input: ParseStream<'_>) -> StatementKind {
         "for" => StatementKind::For,
         "try" => StatementKind::Try,
         "return" => StatementKind::Return,
+        "yield" => StatementKind::Yield,
         "and" => StatementKind::And,
         _ => StatementKind::Unknown,
     }
@@ -182,6 +213,24 @@ fn parse_return(input: ParseStream<'_>) -> syn::Result<Statement> {
     Ok(Statement::Return { value })
 }
 
+fn parse_yield(input: ParseStream<'_>) -> syn::Result<Statement> {
+    let keyword = input.parse::<Token![yield]>()?;
+    let from_sequence = input.parse::<Option<Token![!]>>()?.is_some();
+    let expression = parse_embedded(input)?;
+    input.parse::<Token![;]>()?;
+    Ok(if from_sequence {
+        Statement::YieldFrom {
+            keyword,
+            sequence: expression,
+        }
+    } else {
+        Statement::Yield {
+            keyword,
+            value: expression,
+        }
+    })
+}
+
 fn parse_try_with(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![try]>()?;
     input.parse::<Token![!]>()?;
@@ -253,8 +302,11 @@ fn parse_loop_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
         StatementKind::Do if input.peek2(Token![!]) => parse_do(input),
         StatementKind::While if input.peek2(Token![!]) => parse_while(input),
         StatementKind::For if input.peek2(Token![!]) => parse_for(input),
+        StatementKind::Yield => parse_yield(input),
         StatementKind::And => Err(input.error(MISPLACED_AND)),
-        _ => Err(input.error("loop bodies support `let`, `let!`, `do!`, `while!`, and `for!`")),
+        _ => Err(input.error(
+            "loop bodies support `let`, `let!`, `do!`, `while!`, `for!`, `yield`, and `yield!`",
+        )),
     }
 }
 
@@ -268,9 +320,10 @@ fn parse_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
         StatementKind::Try if input.peek2(Token![!]) => parse_try_with(input),
         StatementKind::Return if input.peek2(Token![!]) => parse_return_computation(input),
         StatementKind::Return => parse_return(input),
+        StatementKind::Yield => parse_yield(input),
         StatementKind::And => Err(input.error(MISPLACED_AND)),
         _ => Err(input.error(
-            "expected `let`, `let!`, `do!`, `while!`, `for!`, `try!`, `return`, or `return!`",
+            "expected `let`, `let!`, `do!`, `while!`, `for!`, `try!`, `yield`, `yield!`, `return`, or `return!`",
         )),
     }
 }
@@ -283,12 +336,15 @@ impl Parse for CeBody {
             statements.push(parse_statement(input)?);
         }
 
-        if !matches!(
+        let is_finished = matches!(
             statements.last(),
-            Some(Statement::Return { .. })
-                | Some(Statement::ReturnComputation { .. })
-                | Some(Statement::TryWith { .. })
-        ) {
+            Some(
+                Statement::Return { .. }
+                    | Statement::ReturnComputation { .. }
+                    | Statement::TryWith { .. }
+            )
+        );
+        if !is_finished && !contains_yield(&statements) {
             return Err(
                 input.error("expected a final `return ...;`, `return! ...;`, or `try!` form")
             );
@@ -359,6 +415,8 @@ mod tests {
             "do! x?; return 1;",
             "while! x? { do! y; } return 1;",
             "for! i in x? { do! y; } return 1;",
+            "yield x?;",
+            "yield! x?;",
             "return x?;",
             "return! x?;",
         ] {
@@ -367,5 +425,18 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn only_blocks_that_yield_may_omit_a_final_return() {
+        for source in [
+            "yield 1;",
+            "yield! xs; let a = 1;",
+            "for! x in xs { while! y { yield x; } }",
+            "try! { yield 1; } with e => { yield 2; }",
+        ] {
+            assert!(syn::parse_str::<CeBody>(source).is_ok(), "{source}");
+        }
+        assert!(parse_error("for! x in xs { do! x; }").contains("expected a final"));
     }
 }

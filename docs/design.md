@@ -60,11 +60,34 @@ scope of their own.
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
 | `try!` | `try_with(delay(protected), handler)` |
+| `yield` | `yield_(value)` |
+| `yield!` | `yield_from(items)` |
 | the whole block | `run(delay(body))` |
 
 Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
 the start of the continuation. Loop bodies end in `return_(())`.
+
+### Sequences
+
+A block that contains `yield` or `yield!`, also inside a loop or `try!`, produces a
+sequence and not a single value. That changes how its parts are joined:
+
+- A `yield`, `yield!`, or loop is followed by `combine(first, delay(rest))`, where
+  other blocks use `bind`. The delay means that the rest starts only when the
+  consumer has taken everything from the first part.
+- Loop bodies, and blocks that do not end in one of those, end in `zero()` and not in
+  `return_(())`.
+
+```text
+yield 1;                  builder.combine(builder.yield_(1), builder.delay(move || {
+yield 2;                      builder.yield_(2)
+                          }))
+```
+
+There is no trait for these methods, because `Builder` requires loops whose bodies
+produce `()`. [`seq_builder`](../examples/seq_builder.rs) defines them as inherent
+methods.
 
 ## Laziness
 
@@ -159,5 +182,6 @@ For builders that implement the traits, see [`parser_builder`][parser],
 
 ## Open questions
 
-- `yield`, `use!`, `try`/`finally`, and custom operations.
+- `if` with steps or `yield` in its branches.
+- `use!`, `try`/`finally`, and custom operations.
 - `break`, `continue`, and early `return` in `for!` and `while!`.

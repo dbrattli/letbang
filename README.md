@@ -130,6 +130,8 @@ repository has complete examples:
 
 - [`parser_builder`][parser-example] parses text, by implementing the `Builder`
   trait.
+- [`seq_builder`][seq-example] produces lazy sequences with `yield`, using inherent
+  methods.
 - [`state_builder`][state-example] threads state through the steps, by implementing
   the `Builder` trait.
 - [`validation_builder`][validation-example] supports `and!`, by implementing
@@ -148,12 +150,15 @@ smaller builder without the traits.
 | `do! step;` | Run a step and ignore its value |
 | `for! pattern in items { ... }` | Repeat the body for each item |
 | `while! condition { ... }` | Repeat the body while a `bool` expression is true |
+| `yield value;` | Produce an item, in builders for sequences |
+| `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
 | `return! step;` | Finish with a step's own result |
 | `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
 
 A block ends with `return`, `return!`, or `try!`, and so do both parts of a
-`try!`. Loop bodies can contain `let`, `let!`, `and!`, `do!`, and other loops.
+`try!`. A block that uses `yield` can end anywhere. Loop bodies can contain `let`,
+`let!`, `and!`, `do!`, `yield`, `yield!`, and other loops.
 Bindings can have a type, as in `let! x: i32 = step;`.
 
 ```rust
@@ -200,7 +205,8 @@ assert_eq!(recovered, Ok(7));
   is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
   checked.
-- **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not
+- **Conditions:** there is no `if` statement with steps or `yield` in its branches.
+- **F# features:** `use!`, `try`/`finally`, and custom operations are not
   implemented.
 
 ## More
@@ -213,5 +219,6 @@ Licensed under the MIT license.
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
 [own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder
 [parser-example]: https://github.com/dbrattli/letbang/blob/main/examples/parser_builder.rs
+[seq-example]: https://github.com/dbrattli/letbang/blob/main/examples/seq_builder.rs
 [state-example]: https://github.com/dbrattli/letbang/blob/main/examples/state_builder.rs
 [validation-example]: https://github.com/dbrattli/letbang/blob/main/examples/validation_builder.rs

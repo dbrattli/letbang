@@ -16,6 +16,9 @@ const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
 concurrently";
 
+const UNSUPPORTED_YIELD: &str =
+    "`yield` is only supported by `builder!`, with a builder for sequences";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DirectKind {
     Result,
@@ -225,6 +228,9 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             pattern,
             handler,
         } => lower_try_with(body, pattern, handler, kind),
+        Statement::Yield { keyword, .. } | Statement::YieldFrom { keyword, .. } => {
+            syn::Error::new(keyword.span, UNSUPPORTED_YIELD).to_compile_error()
+        }
         Statement::Return { value } => {
             let success = kind.success(value);
             quote! { return #success; }

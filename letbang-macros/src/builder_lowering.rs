@@ -1,16 +1,56 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote, quote_spanned, ToTokens};
+use syn::spanned::Spanned;
 use syn::{Expr, Pat};
 
 use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::crate_path::letbang_path;
-use crate::syntax::{BuilderInput, Statement};
+use crate::syntax::{contains_yield, BuilderInput, Statement};
+
+/// What the statements of a block produce between them.
+#[derive(Clone, Copy)]
+enum BlockKind {
+    /// One value, from the final statement.
+    Value,
+    /// A sequence, combined from the statements that `yield`.
+    Sequence,
+}
 
 struct BuilderContext {
     builder: Ident,
+    kind: BlockKind,
 }
 
 impl BuilderContext {
+    /// The computation at the end of a loop body or sequence.
+    fn end(&self) -> TokenStream2 {
+        let builder = &self.builder;
+        match self.kind {
+            BlockKind::Value => quote! { #builder.return_(()) },
+            BlockKind::Sequence => quote! { #builder.zero() },
+        }
+    }
+
+    /// Runs `first`, which has no value to bind, and then the remaining statements.
+    fn then(&self, first: TokenStream2, remaining: &[Statement]) -> TokenStream2 {
+        let builder = &self.builder;
+        match self.kind {
+            BlockKind::Value => {
+                let rest = lower_builder(remaining, self);
+                quote! { #builder.bind(#first, move |_| #rest) }
+            }
+            BlockKind::Sequence if remaining.is_empty() => first,
+            BlockKind::Sequence => {
+                let rest = lower_builder(remaining, self);
+                // Located at `first`, so that a `yield` in a builder without
+                // `combine` is reported there.
+                let span = Span::mixed_site().located_at(first.span());
+                let combine = Ident::new("combine", span);
+                quote! { #builder.#combine(#first, #builder.delay(move || #rest)) }
+            }
+        }
+    }
+
     /// The builder variable, with errors about it reported at `location`.
     fn builder_at(&self, location: Span) -> Ident {
         let mut builder = self.builder.clone();
@@ -23,43 +63,24 @@ fn lower_for(
     pattern: &Pat,
     iterable: &Expr,
     body: &[Statement],
-    rest: TokenStream2,
     context: &BuilderContext,
 ) -> TokenStream2 {
     let builder = &context.builder;
     let item = format_ident!("__ce_item", span = Span::mixed_site());
-    let body = lower_builder_with_default(body, context, Some(quote! { #builder.return_(()) }));
+    let body = lower_builder(body, context);
 
     quote! {
-        #builder.bind(#builder.for_(#iterable,
-                move |#item| {
-                    let #pattern = #item;
-                    #body
-                },
-            ),
-            move |_| #rest,
-        )
+        #builder.for_(#iterable, move |#item| {
+            let #pattern = #item;
+            #body
+        })
     }
 }
 
-fn lower_while(
-    condition: &Expr,
-    body: &[Statement],
-    rest: TokenStream2,
-    context: &BuilderContext,
-) -> TokenStream2 {
+fn lower_while(condition: &Expr, body: &[Statement], context: &BuilderContext) -> TokenStream2 {
     let builder = &context.builder;
-    let body = lower_builder_with_default(body, context, Some(quote! { #builder.return_(()) }));
-
-    quote! {
-        #builder.bind(#builder.while_(move || #condition,
-                move || {
-                    #body
-                },
-            ),
-            move |_| #rest,
-        )
-    }
+    let body = lower_builder(body, context);
+    quote! { #builder.while_(move || #condition, move || { #body }) }
 }
 
 fn lower_try_with(
@@ -84,23 +105,14 @@ fn lower_try_with(
 }
 
 fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStream2 {
-    lower_builder_with_default(statements, context, None)
-}
-
-fn lower_builder_with_default(
-    statements: &[Statement],
-    context: &BuilderContext,
-    default: Option<TokenStream2>,
-) -> TokenStream2 {
     let builder = &context.builder;
-    let Some(statement) = statements.first() else {
-        return default
-            .unwrap_or_else(|| quote! { compile_error!("empty computation expression"); });
+    let Some((statement, remaining)) = statements.split_first() else {
+        return context.end();
     };
 
     match statement {
         Statement::Let(binding) => {
-            let rest = lower_builder_with_default(&statements[1..], context, default);
+            let rest = lower_builder(remaining, context);
             let declaration = declare(binding, &binding.expression.to_token_stream());
             quote! {{ #declaration #rest }}
         }
@@ -116,36 +128,39 @@ fn lower_builder_with_default(
                 let builder = context.builder_at(span);
                 quote_spanned! {span=> #builder.merge(#left, #right) }
             });
-            let rest = lower_builder_with_default(&statements[1..], context, default);
+            let rest = lower_builder(remaining, context);
 
             quote! {
                 #builder.bind(#computation, move |#value| { #declarations #rest })
             }
         }
         Statement::Do { computation } => {
-            let rest = lower_builder_with_default(&statements[1..], context, default.clone());
-
-            quote! {
-                #builder.bind(#computation, move |_| #rest)
-            }
+            let rest = lower_builder(remaining, context);
+            quote! { #builder.bind(#computation, move |_| #rest) }
         }
         Statement::While { condition, body } => {
-            let rest = lower_builder_with_default(&statements[1..], context, default.clone());
-            lower_while(condition, body, rest, context)
+            context.then(lower_while(condition, body, context), remaining)
         }
         Statement::For {
             pattern,
             iterable,
             body,
-        } => {
-            let rest = lower_builder_with_default(&statements[1..], context, default.clone());
-            lower_for(pattern, iterable, body, rest, context)
-        }
+        } => context.then(lower_for(pattern, iterable, body, context), remaining),
         Statement::TryWith {
             body,
             pattern,
             handler,
         } => lower_try_with(body, pattern, handler, context),
+        Statement::Yield { keyword, value } => {
+            let builder = context.builder_at(keyword.span);
+            let first = quote_spanned! {keyword.span=> #builder.yield_(#value) };
+            context.then(first, remaining)
+        }
+        Statement::YieldFrom { keyword, sequence } => {
+            let builder = context.builder_at(keyword.span);
+            let first = quote_spanned! {keyword.span=> #builder.yield_from(#sequence) };
+            context.then(first, remaining)
+        }
         Statement::Return { value } => {
             quote! { #builder.return_(#value) }
         }
@@ -158,6 +173,11 @@ fn lower_builder_with_default(
 pub(crate) fn expand_builder(input: BuilderInput) -> TokenStream2 {
     let context = BuilderContext {
         builder: format_ident!("__ce_builder", span = Span::mixed_site()),
+        kind: if contains_yield(&input.body.statements) {
+            BlockKind::Sequence
+        } else {
+            BlockKind::Value
+        },
     };
     let body = lower_builder(&input.body.statements, &context);
     let builder = context.builder;
