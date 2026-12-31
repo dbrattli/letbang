@@ -89,44 +89,10 @@ fn lower_while(condition: &Expr, body: &[Statement], context: &BuilderContext) -
     quote! { #builder.while_(move || #condition, move || { #body }) }
 }
 
-/// The bodies of an `if` or `match`, lowered with the statements that follow it.
-enum Bodies {
-    /// Unit computations, or parts of a sequence, that the rest must still follow.
-    Unfinished(Vec<TokenStream2>),
-    /// Whole computations, which include the rest where they do not return.
-    Finished(Vec<TokenStream2>),
-}
-
-fn lower_bodies(
-    keyword: Span,
-    bodies: &[&[Statement]],
-    remaining: &[Statement],
-    context: &BuilderContext,
-) -> syn::Result<Bodies> {
-    if bodies
-        .iter()
-        .any(|body| may_return(body) && !always_returns(body))
-    {
-        return Err(syn::Error::new(keyword, PARTIAL_RETURN));
-    }
-    if !bodies.iter().any(|body| always_returns(body)) {
-        let lowered = bodies.iter().map(|body| lower_builder(body, context));
-        return Ok(Bodies::Unfinished(lowered.collect()));
-    }
-
-    let lowered = bodies.iter().map(|body| {
-        if always_returns(body) {
-            lower_builder(body, context)
-        } else if body.is_empty() {
-            lower_builder(remaining, context)
-        } else {
-            context.then(lower_builder(body, context), remaining)
-        }
-    });
-    Ok(Bodies::Finished(lowered.collect()))
-}
-
 /// Lowers an `if` or `match`, which `choose` generates, and the statements after it.
+///
+/// Bodies that return do so from the closure around this code. The rest can then
+/// follow the others once, instead of being copied into each of them.
 fn lower_choice(
     keyword: Span,
     bodies: &[&[Statement]],
@@ -134,11 +100,45 @@ fn lower_choice(
     context: &BuilderContext,
     choose: impl FnOnce(Vec<TokenStream2>) -> TokenStream2,
 ) -> TokenStream2 {
-    match lower_bodies(keyword, bodies, remaining, context) {
-        Ok(Bodies::Unfinished(bodies)) => context.then(choose(bodies), remaining),
-        Ok(Bodies::Finished(bodies)) => choose(bodies),
-        Err(error) => error.to_compile_error(),
+    let returns = |body: &&[Statement]| always_returns(body);
+    if bodies.iter().any(|body| may_return(body) && !returns(body)) {
+        return syn::Error::new(keyword, PARTIAL_RETURN).to_compile_error();
     }
+
+    let lower = |body: &&[Statement]| lower_builder(body, context);
+    if bodies.iter().all(returns) {
+        return choose(bodies.iter().map(lower).collect());
+    }
+    if !bodies.iter().any(returns) {
+        return context.then(choose(bodies.iter().map(lower).collect()), remaining);
+    }
+
+    let lower_or_return = |body: &&[Statement]| {
+        let lowered = lower(body);
+        if returns(body) {
+            quote! { return #lowered; }
+        } else {
+            lowered
+        }
+    };
+    let only_guards = bodies.iter().all(|body| returns(body) || body.is_empty());
+    if only_guards {
+        let guards = bodies.iter().map(|body| match body {
+            [] => TokenStream2::new(),
+            _ => lower_or_return(body),
+        });
+        let guards = choose(guards.collect());
+        let rest = lower_builder(remaining, context);
+        return quote! {{ #guards #rest }};
+    }
+
+    let chosen = choose(bodies.iter().map(lower_or_return).collect());
+    let first = format_ident!("__ce_chosen", span = Span::mixed_site());
+    let rest = context.then(quote!(#first), remaining);
+    quote! {{
+        let #first = #chosen;
+        #rest
+    }}
 }
 
 fn lower_try_with(

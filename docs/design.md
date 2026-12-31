@@ -71,19 +71,21 @@ the start of the continuation. Loop bodies end in `return_(())`.
 
 ### Conditions
 
-The branches of an `if` or `match` are computations of `()`, like loop bodies, and the rest of
-the block follows with `bind`. If some branches `return`, that would give them the
-wrong type. The rest then goes into the branches that do not:
+The branches of an `if` or `match` are computations of `()`, like loop bodies, and
+the rest of the block follows with `bind`. Branches that `return` have another type,
+so they leave the generated closure with an ordinary Rust `return` instead:
 
 ```text
-if done { return 0; }     if done { builder.return_(0) } else {
-let! a = half(8);             builder.bind(half(8), move |a| {
-return a;                         builder.return_(a)
-                              })
-                          }
+if done {                 let chosen = if done {
+    return 0;                 return builder.return_(0);
+} else {                  } else {
+    do! half(8);              builder.bind(half(8), move |_| builder.return_(()))
+}                         };
+return 1;                 builder.bind(chosen, move |_| builder.return_(1))
 ```
 
-If several branches do not `return`, each gets a copy of the rest.
+If the other branches are empty, as in `if done { return 0; }`, there is nothing to
+bind, and the rest simply follows the `if`.
 
 ### Sequences
 

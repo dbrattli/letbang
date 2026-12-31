@@ -362,3 +362,62 @@ fn async_and_validation_blocks_support_match() {
     };
     assert_eq!(validated.unwrap_err().len(), 2);
 }
+
+/// The rest of the block must not be copied into every branch that it follows, or
+/// this would take far too long to compile.
+#[test]
+fn many_branches_can_return_or_continue() {
+    let classify = |value: i32| {
+        builder! {
+            ResultBuilder::<String>::new();
+            if value == 1 { return 1; } else if value == -1 { do! positive(value); }
+            if value == 2 { return 2; } else if value == -2 { do! positive(value); }
+            if value == 3 { return 3; } else if value == -3 { do! positive(value); }
+            if value == 4 { return 4; } else if value == -4 { do! positive(value); }
+            if value == 5 { return 5; } else if value == -5 { do! positive(value); }
+            if value == 6 { return 6; } else if value == -6 { do! positive(value); }
+            if value == 7 { return 7; } else if value == -7 { do! positive(value); }
+            if value == 8 { return 8; } else if value == -8 { do! positive(value); }
+            if value == 9 { return 9; } else if value == -9 { do! positive(value); }
+            if value == 10 { return 10; } else if value == -10 { do! positive(value); }
+            if value == 11 { return 11; } else if value == -11 { do! positive(value); }
+            if value == 12 { return 12; } else if value == -12 { do! positive(value); }
+            if value == 13 { return 13; } else if value == -13 { do! positive(value); }
+            if value == 14 { return 14; } else if value == -14 { do! positive(value); }
+            if value == 15 { return 15; } else if value == -15 { do! positive(value); }
+            if value == 16 { return 16; } else if value == -16 { do! positive(value); }
+            if value == 17 { return 17; } else if value == -17 { do! positive(value); }
+            if value == 18 { return 18; } else if value == -18 { do! positive(value); }
+            if value == 19 { return 19; } else if value == -19 { do! positive(value); }
+            if value == 20 { return 20; } else if value == -20 { do! positive(value); }
+            if value == 21 { return 21; } else if value == -21 { do! positive(value); }
+            if value == 22 { return 22; } else if value == -22 { do! positive(value); }
+            if value == 23 { return 23; } else if value == -23 { do! positive(value); }
+            if value == 24 { return 24; } else if value == -24 { do! positive(value); }
+            return 0;
+        }
+    };
+
+    assert_eq!(classify(24), Ok(24));
+    assert_eq!(classify(-24), Err("-24 is not positive".to_owned()));
+    assert_eq!(classify(100), Ok(0));
+}
+
+#[test]
+fn returning_branches_can_take_values_that_the_rest_also_takes() {
+    let choose = |name: String, mode: i32| {
+        builder! {
+            ResultBuilder::<String>::new();
+            match mode {
+                0 => { return name; }
+                1 => { do! positive(1); }
+                _ => { do! positive(-1); }
+            }
+            return name + "!";
+        }
+    };
+
+    assert_eq!(choose("ada".to_owned(), 0), Ok("ada".to_owned()));
+    assert_eq!(choose("ada".to_owned(), 1), Ok("ada!".to_owned()));
+    assert!(choose("ada".to_owned(), 2).is_err());
+}
