@@ -3,6 +3,11 @@
 //! `builder!` emits method calls, so a builder can implement these traits or
 //! provide the same operations as inherent methods with stricter bounds.
 
+/// Runs the examples in the design notes as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../docs/design.md")]
+struct DesignNotes;
+
 /// A deferred computation that can be invoked once by `run`.
 pub type DeferredComputation<'a, C> = Box<dyn FnOnce() -> C + 'a>;
 

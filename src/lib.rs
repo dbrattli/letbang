@@ -1,8 +1,4 @@
-//! Computation-expression macros for Rust.
-//!
-//! This crate is a spike, not a complete implementation of F#-style
-//! computation expressions. See the crate README for the supported grammar
-//! and the intentionally different lowering strategies.
+#![doc = include_str!("../README.md")]
 
 mod async_result;
 mod builder;

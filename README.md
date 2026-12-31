@@ -1,13 +1,11 @@
 # letbang: computation expressions for Rust
 
-This repository is a small proof of concept for an idiomatic Rust DSL inspired
-by F# computation expressions. It does **not** attempt to accept F# source
-code or provide transparent F# compatibility.
+`letbang` brings the idea behind F# computation expressions to Rust. You write
+steps in order with `let!`, and a *builder* decides what happens between them:
+collect every error, run steps concurrently, thread state, or parse input.
 
-## Accumulating errors with `and!`
-
-`?` stops at the first error. With `ValidationBuilder`, bindings joined by
-`and!` are independent: every one is checked, and all errors are reported.
+It is most useful where `?` falls short. `?` stops at the first error, but a
+form should report all of them:
 
 ```rust
 use letbang::{builder, ValidationBuilder};
@@ -34,243 +32,51 @@ let person = builder! {
 assert_eq!(person, Err(vec!["name is empty", "age is not a number"]));
 ```
 
-The block produces a `Validation<T, E>`, an alias for `Result<T, Vec<E>>`.
-`let!`, `and!`, and `do!` accept that or a plain `Result<T, E>`, so ordinary
-functions work unchanged and blocks can be nested. `return!` takes only a
-`Validation`.
+`letbang` is experimental, and its API may change between releases. It borrows
+ideas from F#, but does not accept F# source code.
 
-Because both forms are accepted, the compiler sometimes needs help. If every
-step returns a `Validation`, name the error type:
-`ValidationBuilder::<&str>::new()`. A literal `Ok(1)` needs `Ok::<_, &str>(1)`.
+## Install
 
-Computations run in source order and cannot refer to each other's bindings. A
-following `let!` can use all of them, and only runs if the whole group
-succeeded.
-
-`and!` lowers to the builder's `merge` method, which can come from the
-`MergeBuilder` trait or be an inherent method. Of the provided builders,
-`ValidationBuilder` has one, and so do the two async builders, which use it to
-[run steps concurrently](#async-result-builder). Using `and!`
-with another builder, or in `result!` and `option!`, is a compile error.
-
-## Surface syntax
-
-```rust
-use letbang::result;
-
-fn half(x: i32) -> Result<i32, &'static str> {
-    if x % 2 == 0 {
-        Ok(x / 2)
-    } else {
-        Err("odd number")
-    }
-}
-
-let value = result! {
-    let! a = half(8);
-    let! b = half(a);
-    return a + b;
-};
-
-assert_eq!(value, Ok(6));
+```sh
+cargo add letbang
 ```
 
-The currently supported grammar is:
+## Builders
 
-- `let! pattern = computation;`
-- `and! pattern = computation;` directly after a `let!` or another `and!`
-- `do! computation;`
-- `return value;` as the final statement
-- `return! computation;` as the final statement, returning the computation
-  directly
-- `while! condition { ... }`
-- `for! pattern in iterable { ... }`
-- `try! { ... } with pattern => { ... }` as the final statement
+A `builder!` block starts with a builder, followed by the steps:
 
-The `let!`, `and!`, `do!`, and `return` forms require semicolons; loops and `try!` use
-braced bodies. Patterns are supported; `builder!` currently requires irrefutable
-patterns because it binds the value inside a continuation. Handler patterns are
-also irrefutable. Loop bodies support `let!`, `and!`, `do!`, and nested loops, but not
-terminal `return`, `return!`, or `try!`. Both the protected body and handler of
-`try!` must end in `return` or `return!`.
+| Builder | Each step is a | Behavior | `and!` |
+|---|---|---|---|
+| `ValidationBuilder` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
+| `AsyncResultBuilder` | `AsyncResult<T, E>` | Awaits steps in order | Runs steps concurrently |
+| `SendAsyncResultBuilder` | `SendAsyncResult<T, E>` | Same, for multi-threaded executors | Runs steps concurrently |
+| `StateBuilder` | `State<S, T>` | Threads state through the steps | No |
+| `ParserBuilder` | `Parser<T>` | Threads the remaining input | No |
+| `ResultBuilder` | `Result<T, E>` | Stops at the first `Err` | No |
+| `OptionBuilder` | `Option<T>` | Stops at the first `None` | No |
 
-### Control flow inside expressions
+For `Result` and `Option` there are also the shorthands `result!` and `option!`,
+which take no builder. You can also [write your own builder][own-builder].
 
-Embedded expressions end up inside generated closures, where `?`, `return`,
-`break`, `continue`, and `.await` would not refer to the enclosing function or
-loop. They are therefore compile errors in all three macros, unless they stay
-inside a closure, `async` block, or ordinary loop within the expression. Use
-`let!` in place of `?`. The check cannot see into the arguments of other macros,
-such as `vec![x?]`.
+### Validation
 
-## Two lowering strategies
+Steps joined by `and!` are all checked, and their errors are collected in source
+order. They cannot use each other's values. A later `let!` can use all of them,
+and only runs if they all succeeded.
 
-`result!` and `option!` use direct lowering. A binding becomes a `match` inside
-a generated closure; an error or `None` returns from that closure. This is the
-simplest implementation and does not need a builder trait.
+The block produces a `Validation<T, E>`, an alias for `Result<T, Vec<E>>`. Steps
+can return that or a plain `Result<T, E>`, so ordinary functions work unchanged
+and validations can be nested.
 
-`builder!` is an experiment in the other lowering strategy. It translates the
-same kind of body into nested `Builder::bind` calls and a final
-`Builder::return_` call, wrapped in `Delay`/`Run`. The `ResultBuilder`,
-`OptionBuilder`, `StateBuilder`, `ParserBuilder`, and `AsyncResultBuilder`
-implementations show that the surface grammar can be separated from the
-internal representation. The user still writes a macro invocation wrapper; the
-DSL is not magically valid in an unconstrained Rust expression position.
+Because both forms are accepted, the compiler sometimes needs help:
 
-The builder interface currently requires copyable builders. The macro duplicates
-the builder into nested `move` closures so lazy computations can own their
-bindings. Its lifetime parameter also allows computations to capture borrowed
-values.
+- If every step returns a `Validation`, name the error type:
+  `ValidationBuilder::<&str>::new()`.
+- A literal `Ok(1)` as a step needs `Ok::<_, &str>(1)`.
 
-```rust
-use letbang::{builder, ResultBuilder};
+### Async
 
-let value = builder! {
-    ResultBuilder::<&str>::new();
-    let! a = half(8);
-    let! b = half(a);
-    return a + b;
-};
-```
-
-Conceptually, the second example becomes:
-
-```text
-bind(half(8), |a| {
-    bind(half(a), |b| {
-        return_(a + b)
-    })
-})
-```
-
-That continuation-passing style is an implementation detail, not syntax that
-the DSL author has to write.
-
-## Procedural macro implementation
-
-The workspace includes `letbang-macros`, a procedural-macro crate that parses
-the DSL into an AST and generates either direct `match` expressions or nested
-builder calls. The `letbang` crate reexports the macros, so the surface syntax
-remains `result!`, `option!`, and `builder!`. Crate-name resolution is handled
-for downstream users as well.
-
-## Delay and Run
-
-`builder!` wraps the translated body in `Builder::run` and `Builder::delay`.
-`DeferredComputation` is a boxed `FnOnce` that produces the builder's computation.
-Calling `run` invokes that deferred closure. `Result` and `Option` therefore
-execute the body at `run`; `State`, `Parser`, and async computations still defer
-their transitions or futures until they are run or polled.
-
-## Loops
-
-Direct `result!` and `option!` macros lower loops to Rust `while` and `for`
-loops. An error or `None` in a loop body still exits the enclosing computation.
-
-General builder lowering uses the explicit `Builder::for_` and
-`Builder::while_` operations. Each iteration produces a unit computation, and
-the continuation after the loop runs only after successful completion. The
-provided builders preserve their usual behavior: `Result` and `Option`
-short-circuit, `State` threads state, `Parser` threads remaining input, and
-`AsyncResultBuilder` awaits each iteration sequentially. A `while!` condition is
-an ordinary synchronous boolean expression, including for the async builder.
-
-```rust
-let value = result! {
-    for! x in [2, 4] {
-        let! _halved = half(x);
-    }
-    return 6;
-};
-
-assert_eq!(value, Ok(6));
-```
-
-## Try and with
-
-`try!` protects a computation expression and runs a handler when its error
-channel fails. The protected body and handler must produce the same computation
-type and end in `return` or `return!`. For `Result`, the handler receives the
-`Err` value; for `Option`, it receives `()` when the computation returns `None`.
-A successful protected computation skips the handler.
-
-```rust
-let value = result! {
-    try! {
-        let! value = half(3);
-        return value;
-    } with error => {
-        return if error == "odd number" { 7 } else { 8 };
-    }
-};
-
-assert_eq!(value, Ok(7));
-```
-
-Builder lowering uses `Builder::try_with` and the builder's associated `Error`
-type. `ParserBuilder` handlers receive the parse error and can start a new parser
-at the original input. `StateBuilder` is infallible, so its handler is never
-called. Async handlers are awaited without requiring a particular executor.
-
-## State builder
-
-`StateBuilder` demonstrates that the same lowering can thread state instead of
-short-circuiting:
-
-```rust
-use letbang::{builder, State, StateBuilder};
-
-let computation = builder! {
-    StateBuilder::<i32>::new();
-    let! a = State::new(|state: i32| (state + 1, state + 1));
-    let! b = State::new(|state: i32| (state * 2, state * 2));
-    return a + b;
-};
-
-assert_eq!(computation.run(3), (12, 8));
-```
-
-A `State` transition returns `(value, updated_state)`. These computations are
-lazy and single-use because their transitions are `FnOnce`.
-
-## Parser builder
-
-`ParserBuilder` sequences borrowed-`&str` parsers and stops at the first error:
-
-```rust
-use letbang::{builder, ParseError, Parser, ParserBuilder};
-
-let parser = builder! {
-    ParserBuilder::new();
-    let! first = Parser::new(|input: &str| {
-        if let Some(remaining) = input.strip_prefix("a") {
-            Ok(("a", remaining))
-        } else {
-            Err(ParseError::new("expected a"))
-        }
-    });
-    let! second = Parser::new(|input: &str| {
-        if let Some(remaining) = input.strip_prefix("b") {
-            Ok(("b", remaining))
-        } else {
-            Err(ParseError::new("expected b"))
-        }
-    });
-    return (first, second);
-};
-
-assert_eq!(parser.parse("ab!").unwrap(), (("a", "b"), "!"));
-```
-
-A successful parse returns `(value, remaining_input)`. `ParseError` currently
-contains a human-readable message; source positions and richer errors are left
-for a later iteration.
-
-## Async result builder
-
-`AsyncResultBuilder` uses standard `Future` types and is executor-agnostic; it
-does not require Tokio. The tests use `futures::executor::block_on` to drive the
-computations.
+The async builders use standard futures and work with any executor:
 
 ```rust
 use futures::executor::block_on;
@@ -289,52 +95,130 @@ fn half(x: i32) -> AsyncResult<'static, i32, &'static str> {
 let computation = builder! {
     AsyncResultBuilder::<&str>::new();
     let! a = half(8);
-    let! b = half(a);
-    return a + b;
+    and! b = half(6);
+    let! c = half(a);
+    return a + b + c;
 };
 
-assert_eq!(block_on(computation), Ok(6));
+assert_eq!(block_on(computation), Ok(9));
 ```
 
-Steps joined by `and!` run concurrently instead of one after another:
+Here `a` and `b` run concurrently, and `c` waits for both. The first failure is
+returned at once, and unfinished steps are dropped, which cancels them at their
+current `.await`. If several steps fail in the same poll, the first in source
+order wins. All steps share one task, so they are concurrent but not parallel.
+
+`tokio::spawn` and other multi-threaded executors need `Send` futures. Use
+`SendAsyncResultBuilder` there. Everything the block captures or holds between
+steps must then be `Send`.
+
+### State
+
+Each step takes the current state and returns `(value, new_state)`:
 
 ```rust
+use letbang::{builder, State, StateBuilder};
+
 let computation = builder! {
-    AsyncResultBuilder::<&str>::new();
-    let! a = half(8);
-    and! b = half(6);
+    StateBuilder::<i32>::new();
+    let! a = State::new(|state: i32| (state + 1, state + 1));
+    let! b = State::new(|state: i32| (state * 2, state * 2));
     return a + b;
 };
 
-assert_eq!(block_on(computation), Ok(7));
+assert_eq!(computation.run(3), (12, 8));
 ```
 
-Unlike `ValidationBuilder`, this stops at the first failure: that error is
-returned and the unfinished steps are dropped, which cancels them at their
-current `.await`. If several steps fail in the same poll, the first in source
-order wins. The steps share one task, so they are concurrent but not parallel.
+### Parsers
 
-### Multi-threaded executors
+Each step takes the input and returns `(value, remaining_input)`:
 
-`AsyncResult` is not `Send`, so `tokio::spawn` rejects it. Use
-`SendAsyncResultBuilder` and `SendAsyncResult` there. They behave the same, but
-everything the block captures or holds between steps must be `Send`.
+```rust
+use letbang::{builder, ParseError, Parser, ParserBuilder};
 
-The `Builder` trait cannot express that requirement, so this builder does not
-implement it. `builder!` emits method calls such as `builder.bind(...)`, which
-also accept inherent methods with stricter bounds. Your own builders can do the
-same.
+fn token<'a>(expected: &'static str) -> Parser<'a, &'static str> {
+    Parser::new(move |input: &'a str| match input.strip_prefix(expected) {
+        Some(remaining) => Ok((expected, remaining)),
+        None => Err(ParseError::new(format!("expected {expected}"))),
+    })
+}
 
-## Deliberately not implemented yet
+let parser = builder! {
+    ParserBuilder::new();
+    let! first = token("a");
+    let! second = token("b");
+    return (first, second);
+};
 
-This spike does not yet cover finalization or `yield`.
-`Delay`/`Run` currently provide basic deferred execution; richer laziness and
-finalization semantics remain open. Loops do not yet provide `break`/`continue`
-or terminal returns from inside a loop body. Other async builders and
-runtime-specific integrations are separate design questions.
-
-Run the full workspace checks with:
-
-```text
-just ci
+assert_eq!(parser.parse("ab!"), Ok((("a", "b"), "!")));
 ```
+
+`State` and `Parser` values are lazy and can be run only once.
+
+## Syntax
+
+| Form | Meaning |
+|---|---|
+| `let! pattern = step;` | Run a step and bind its value |
+| `and! pattern = step;` | Bind an independent step; must follow a `let!` or `and!` |
+| `do! step;` | Run a step and ignore its value |
+| `for! pattern in items { ... }` | Repeat the body for each item |
+| `while! condition { ... }` | Repeat the body while a `bool` expression is true |
+| `return value;` | Finish with a value |
+| `return! step;` | Finish with a step's own result |
+| `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
+
+A block ends with `return`, `return!`, or `try!`, and so do both parts of a
+`try!`. Loop bodies can contain `let!`, `and!`, `do!`, and other loops.
+
+```rust
+use letbang::result;
+
+fn half(x: i32) -> Result<i32, &'static str> {
+    if x % 2 == 0 {
+        Ok(x / 2)
+    } else {
+        Err("odd number")
+    }
+}
+
+let recovered = result! {
+    for! x in [2, 4] {
+        do! half(x);
+    }
+    try! {
+        let! value = half(3);
+        return value;
+    } with error => {
+        return if error == "odd number" { 7 } else { 8 };
+    }
+};
+
+assert_eq!(recovered, Ok(7));
+```
+
+## Limitations
+
+- **Bindings:** plain `let` statements and type annotations are not supported
+  inside a block, and patterns must be irrefutable.
+- **Control flow:** `?`, `return`, `break`, `continue`, and `.await` cannot leave
+  an expression inside a block, and are compile errors. Use `let!` in place of
+  `?`. They still work within a closure, `async` block, or ordinary loop. The
+  check cannot see into the arguments of other macros, such as `vec![x?]`.
+- **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
+- **Captures:** `builder!` moves the variables it uses. Pass a reference to keep
+  using a variable afterwards.
+- **Validation:** `return!` needs a `Validation`, not a plain `Result`.
+- **Parsers:** `ParseError` holds only a message, without a source position.
+- **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not
+  implemented.
+
+## More
+
+- [Design notes][design]: how the macros expand, and how to write a builder.
+- To run all checks when contributing: `just ci`.
+
+Licensed under the MIT license.
+
+[design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
+[own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder

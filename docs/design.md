@@ -1,0 +1,131 @@
+# Design notes
+
+How the macros expand, and how to write your own builder. For usage, see the
+[README](../README.md).
+
+## Two lowering strategies
+
+`letbang-macros` parses a block into a small syntax tree, then generates code in
+one of two ways.
+
+**Direct lowering** is used by `result!` and `option!`. Each binding becomes a
+`match` inside a generated closure, and an `Err` or `None` returns from that
+closure. Loops become ordinary Rust loops. No builder is involved.
+
+**Builder lowering** is used by `builder!`. Each step becomes a method call on
+the builder, with the rest of the block as a closure:
+
+```text
+let! a = half(8);         builder.bind(half(8), move |a| {
+let! b = half(a);             builder.bind(half(a), move |b| {
+return a + b;                     builder.return_(a + b)
+                              })
+                          })
+```
+
+Since the rest of the block sits in nested closures, `?`, `return`, `break`,
+`continue`, and `.await` would act on a closure the user never wrote. The macros
+reject them unless they stay within a scope of their own.
+
+## Operations
+
+| Syntax | Expansion |
+|---|---|
+| `let!`, `do!` | `bind(step, continuation)` |
+| `let!` with `and!` | `bind(merge(first, second), continuation)` |
+| `return` | `return_(value)` |
+| `return!` | the expression itself, with no method call |
+| `for!` | `for_(items, body)`, then `bind` |
+| `while!` | `while_(condition, body)`, then `bind` |
+| `try!` | `try_with(protected, handler)` |
+| the whole block | `run(delay(body))` |
+
+Larger `and!` groups nest to the right, so `a, b, c` becomes
+`merge(a, merge(b, c))`. Loop bodies end in `return_(())`.
+
+`run(delay(body))` lets a builder decide when the block starts. The provided
+builders run the body straight away. For `State`, `Parser`, and the async
+builders, that only constructs a computation, which does its work when it is run
+or polled.
+
+## Traits or inherent methods
+
+The macro emits `builder.bind(...)`, not `Builder::bind(builder, ...)`, so a
+builder can provide its operations in two ways:
+
+- **Implementing `Builder`**, and `MergeBuilder` for `and!`. Code that is generic
+  over builders can then use it.
+- **Inherent methods.** These can have stricter or looser bounds than the trait,
+  and only the operations you need have to exist. Using a missing one is a
+  "no method" error.
+
+If a builder has both, inherent methods win. The provided builders use this in
+two places:
+
+- `SendAsyncResultBuilder` has only inherent methods, because the trait cannot
+  require closures to be `Send`.
+- `ValidationBuilder` implements the traits, but its inherent `bind` and `merge`
+  also accept a plain `Result<T, E>`.
+
+`and!` is separate from `Builder` so that a builder which cannot combine
+independent steps rejects it, instead of silently running them in sequence.
+
+## Writing a builder
+
+This builder collects a log next to each value. It supports `let!`, `do!`,
+`return`, and `return!`, and nothing else:
+
+```rust
+use letbang::builder;
+
+type Logged<T> = (T, Vec<String>);
+
+#[derive(Clone, Copy)]
+struct LogBuilder;
+
+impl LogBuilder {
+    fn bind<T, U>(self, step: Logged<T>, next: impl FnOnce(T) -> Logged<U>) -> Logged<U> {
+        let (value, mut log) = step;
+        let (result, more) = next(value);
+        log.extend(more);
+        (result, log)
+    }
+
+    fn return_<T>(self, value: T) -> Logged<T> {
+        (value, Vec::new())
+    }
+
+    fn delay<T, F: FnOnce() -> Logged<T>>(self, body: F) -> F {
+        body
+    }
+
+    fn run<T>(self, body: impl FnOnce() -> Logged<T>) -> Logged<T> {
+        body()
+    }
+}
+
+fn double(x: i32) -> Logged<i32> {
+    (x * 2, vec![format!("doubled {x}")])
+}
+
+let (value, log) = builder! {
+    LogBuilder;
+    let! a = double(1);
+    let! b = double(a);
+    return a + b;
+};
+
+assert_eq!(value, 6);
+assert_eq!(log, ["doubled 1", "doubled 2"]);
+```
+
+- **`Copy` is required**, because the macro uses the builder inside nested `move`
+  closures.
+- **Continuations run once**, so `bind` can take `FnOnce`. Loop bodies run
+  repeatedly, so `for_` and `while_` need `FnMut`.
+
+## Open questions
+
+- `yield`, `use!`, `try`/`finally`, and custom operations.
+- `break`, `continue`, and early `return` in `for!` and `while!`.
+- Richer laziness than `run(delay(body))` offers.
