@@ -144,6 +144,8 @@ mod tests {
         assert_eq!(escapes("{ continue; }"), [LOOP_JUMP]);
         assert_eq!(escapes("loop { break 'outer; }"), [LOOP_JUMP]);
         assert_eq!(escapes("for i in xs? {}"), [TRY]);
+        assert_eq!(escapes("while x? {}"), [TRY]);
+        assert_eq!(escapes("while x { y?; }"), [TRY]);
     }
 
     #[test]

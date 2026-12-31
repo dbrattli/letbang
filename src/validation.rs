@@ -13,6 +13,7 @@ pub type Validation<T, E> = Result<T, Vec<E>>;
     note = "convert the error first, for example with `map_err`"
 )]
 pub trait IntoErrors<E> {
+    /// The errors as a list, which has one item for a single error.
     fn into_errors(self) -> Vec<E>;
 
     /// Adds the errors to those already collected.

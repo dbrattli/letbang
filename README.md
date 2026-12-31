@@ -41,6 +41,8 @@ ideas from F#, but does not accept F# source code.
 cargo add letbang
 ```
 
+It needs Rust 1.85 or later.
+
 ## Blocks
 
 Five macros need no builder. They expand to ordinary statements:

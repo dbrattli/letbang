@@ -151,3 +151,18 @@ fn option_try_with_recovers_none() {
 
     assert_eq!(demo, Some(99));
 }
+
+#[test]
+fn builder_option_for_loop_continues_with_the_rest() {
+    let total = Cell::new(0);
+    let total_ref = &total;
+    let demo = builder! {
+        OptionBuilder;
+        for! value in [1, 2, 3] {
+            total_ref.set(total_ref.get() + value);
+        }
+        return total_ref.get();
+    };
+
+    assert_eq!(demo, Some(6));
+}

@@ -1,0 +1,10 @@
+# Uses `letbang` under another name, which the macros must follow in generated code.
+[package]
+name = "letbang-renamed-test"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+ce = { package = "letbang", version = "0.1.0", path = "../.." }
+futures = "0.3"

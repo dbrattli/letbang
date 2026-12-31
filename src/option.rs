@@ -7,6 +7,7 @@ use crate::builder::{Builder, DeferredComputation};
 pub struct OptionBuilder;
 
 impl OptionBuilder {
+    /// Creates the builder, like the plain value `OptionBuilder`.
     pub fn new() -> Self {
         Self
     }

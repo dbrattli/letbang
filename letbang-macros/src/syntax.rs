@@ -6,6 +6,8 @@ use crate::flow::{always_returns, contains_yield, end_without_value};
 
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
+const MISSING_WITH: &str = "expected `with` and a handler after the body of `try!`";
+
 const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, \
 `match!`, `try!`, `yield`, `yield!`, `return`, `return!`, or an expression";
 
@@ -268,10 +270,14 @@ fn parse_try_with(input: ParseStream<'_>) -> syn::Result<Statement> {
     braced!(try_content in input);
     let body = try_content.parse::<CeBody>()?;
 
-    let with = input.parse::<syn::Ident>()?;
-    if with != "with" {
-        return Err(input.error("expected `with`"));
+    if !input
+        .cursor()
+        .ident()
+        .is_some_and(|(ident, _)| ident == "with")
+    {
+        return Err(input.error(MISSING_WITH));
     }
+    input.parse::<Ident>()?;
     let pattern = input.call(Pat::parse_single)?;
     input.parse::<Token![=>]>()?;
 
@@ -590,6 +596,28 @@ mod tests {
             "match x { 1 => { return 1; } _ => {} }",
         ] {
             assert!(parse_error(source).contains("expected a final"), "{source}");
+        }
+    }
+
+    #[test]
+    fn a_form_without_its_exclamation_mark_is_rejected() {
+        for source in [
+            "do x; return 1;",
+            "while x { do! y; } return 1;",
+            "for x in y { do! z; } return 1;",
+            "try { return 1; } with e => { return 2; }",
+        ] {
+            assert_eq!(parse_error(source), UNKNOWN_STATEMENT, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_try_needs_a_handler() {
+        for source in [
+            "try! { return 1; } catch e => { return 2; }",
+            "try! { return 1; }",
+        ] {
+            assert!(parse_error(source).ends_with(MISSING_WITH), "{source}");
         }
     }
 

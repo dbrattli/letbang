@@ -312,3 +312,24 @@ fn result_drops_temporaries_after_each_step() {
 
     assert_eq!(sum, Ok(4));
 }
+
+#[test]
+fn result_builders_can_be_shared_and_cloned() {
+    // Its error type is not `Clone`, `Copy`, or `Default`.
+    #[derive(Debug, PartialEq)]
+    struct Failure;
+
+    #[allow(clippy::clone_on_copy)]
+    let builders = {
+        let builder = ResultBuilder::<Failure>::default();
+        [builder, builder.clone()]
+    };
+    for builder in builders {
+        let failed: Result<i32, _> = builder! {
+            builder;
+            let! value = Err(Failure);
+            return value;
+        };
+        assert_eq!(failed, Err(Failure));
+    }
+}

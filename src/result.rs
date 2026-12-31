@@ -10,6 +10,7 @@ pub struct ResultBuilder<E> {
 }
 
 impl<E> ResultBuilder<E> {
+    /// Creates a builder for blocks that fail with an `E`.
     pub fn new() -> Self {
         Self {
             marker: PhantomData,

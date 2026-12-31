@@ -2,6 +2,7 @@
 name = "letbang"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 description = "Collect every validation error, or run async steps concurrently, with F#-style computation expressions"
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
@@ -12,7 +13,7 @@ name = "letbang"
 path = "src/lib.rs"
 
 [workspace]
-members = ["letbang-macros"]
+members = ["letbang-macros", "tests/renamed"]
 resolver = "2"
 
 [dependencies]

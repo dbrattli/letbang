@@ -23,6 +23,7 @@ pub type DeferredComputation<'a, C> = Box<dyn FnOnce() -> C + 'a>;
 /// returns it unchanged. An eager one stores the block in a
 /// `DeferredComputation`, and `run` calls it.
 pub trait Builder<'a>: Copy {
+    /// A computation that produces a `T`, such as `Option<T>`. Steps have this type.
     type Computation<T>
     where
         T: 'a;
@@ -36,10 +37,14 @@ pub trait Builder<'a>: Copy {
     /// `std::convert::Infallible`.
     type Error: 'a;
 
+    /// Runs `computation`, and then `f` with its value, for `let!`, `do!`, and `match!`.
+    ///
+    /// Also joins a loop, `if`, or `match` to the rest of the block.
     fn bind<T: 'a, U: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<U>
     where
         F: FnOnce(T) -> Self::Computation<U> + 'a;
 
+    /// A computation that only produces `value`, for `return`.
     fn return_<T>(self, value: T) -> Self::Computation<T>
     where
         T: 'a;
@@ -49,10 +54,12 @@ pub trait Builder<'a>: Copy {
         computation
     }
 
+    /// Wraps a block, or the protected body of `try!`, without starting it.
     fn delay<T: 'a, F>(self, f: F) -> Self::Deferred<T>
     where
         F: FnOnce() -> Self::Computation<T> + 'a;
 
+    /// Turns the delayed block into the value of the whole `builder!` block.
     fn run<T: 'a>(self, deferred: Self::Deferred<T>) -> Self::Computation<T>;
 
     /// Runs `body`, and then `f` if it fails.
@@ -60,12 +67,14 @@ pub trait Builder<'a>: Copy {
     where
         F: FnOnce(Self::Error) -> Self::Computation<T> + 'a;
 
+    /// Runs `f` for each item in turn, for `for!`.
     fn for_<I, F>(self, iterable: I, f: F) -> Self::Computation<()>
     where
         I: IntoIterator + 'a,
         I::Item: 'a,
         F: FnMut(I::Item) -> Self::Computation<()> + 'a;
 
+    /// Runs `f` for as long as `condition` is true, for `while!`.
     fn while_<C, F>(self, condition: C, f: F) -> Self::Computation<()>
     where
         C: FnMut() -> bool + 'a,
@@ -75,7 +84,16 @@ pub trait Builder<'a>: Copy {
 /// A builder that can combine independent computations, enabling `and!`.
 ///
 /// This is separate from `Builder` so that `and!` is a compile error for
-/// builders that would otherwise silently run its bindings in sequence.
+/// builders that would otherwise silently run its bindings in sequence:
+///
+/// ```compile_fail
+/// let sum = letbang::builder! {
+///     letbang::OptionBuilder;
+///     let! a = Some(1);
+///     and! b = Some(2);
+///     return a + b;
+/// };
+/// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not support `and!`",
     label = "this builder cannot merge independent computations",

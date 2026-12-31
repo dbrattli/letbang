@@ -138,10 +138,20 @@ dependencies = [
 name = "letbang-macros"
 version = "0.1.0"
 dependencies = [
+ "futures",
+ "letbang",
  "proc-macro-crate",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "letbang-renamed-test"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "letbang",
 ]
 
 [[package]]

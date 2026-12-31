@@ -2,6 +2,7 @@
 name = "letbang-macros"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.85"
 description = "Procedural macros for letbang, F#-style computation expressions for Rust"
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
@@ -14,3 +15,9 @@ proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
+
+# For the examples in the documentation. Without a version, since `letbang` depends on
+# this crate: Cargo then leaves it out when publishing.
+[dev-dependencies]
+futures = "0.3"
+letbang = { path = ".." }
