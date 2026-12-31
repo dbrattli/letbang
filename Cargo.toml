@@ -10,7 +10,15 @@ readme = "README.md"
 keywords = ["validation", "error-handling", "async", "iterator", "fsharp"]
 categories = ["rust-patterns", "asynchronous"]
 # Only needed to work on the crate, not to use it.
-exclude = ["/.github", "/.gitignore", "/AGENTS.md", "/Justfile", "/scripts"]
+exclude = [
+    "/.config",
+    "/.github",
+    "/.gitignore",
+    "/AGENTS.md",
+    "/Justfile",
+    "/RELEASING.md",
+    "/scripts",
+]
 
 [lib]
 name = "letbang"

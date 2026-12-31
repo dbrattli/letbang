@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "easybuild.shipit": {
+      "version": "4.0.0",
+      "commands": [
+        "shipit"
+      ],
+      "rollForward": false
+    }
+  }
+}

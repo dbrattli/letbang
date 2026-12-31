@@ -1,0 +1,68 @@
+name: Publish
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  release-pr:
+    name: Update the release pull request
+    if: "!startsWith(github.event.head_commit.message, 'chore: release ')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: "10.x"
+      - name: Install ShipIt
+        run: dotnet tool restore
+      - name: Run ShipIt
+        run: dotnet shipit --allow-branch main --skip-invalid-commit --skip-merge-commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release:
+    name: Publish to crates.io
+    if: "startsWith(github.event.head_commit.message, 'chore: release ')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # A published version cannot be replaced, so nothing is left to the CI workflow.
+      - name: Run the tests
+        run: cargo test --workspace --locked
+      - name: Publish both crates
+        run: scripts/publish.sh
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Tag the release on GitHub
+        run: |
+          tag="v$(cargo pkgid --package letbang | sed 's/.*[#@]//')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" \
+            --notes "See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/$tag/CHANGELOG.md)."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

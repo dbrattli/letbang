@@ -6,5 +6,5 @@ edition = "2021"
 publish = false
 
 [dev-dependencies]
-ce = { package = "letbang", version = "0.1.0", path = "../.." }
+ce = { package = "letbang", path = "../.." }
 futures = "0.3"

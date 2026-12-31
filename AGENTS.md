@@ -32,3 +32,6 @@ optional. CI checks both.
 
 Run `just check-commits` before pushing. It checks the commits that are not yet on
 `origin/main`.
+
+The commits decide the next version and its changelog, as [RELEASING.md](RELEASING.md)
+explains. Do not edit versions or generated changelog entries by hand.
