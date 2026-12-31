@@ -1,5 +1,7 @@
+use proc_macro2::TokenStream as TokenStream2;
+use quote::{quote, ToTokens};
 use syn::parse::{Parse, ParseStream};
-use syn::{braced, Expr, Ident, Pat, Token};
+use syn::{braced, Expr, Ident, Pat, Token, Type};
 
 use crate::control_flow::reject_escapes;
 
@@ -17,17 +19,34 @@ enum StatementKind {
     Unknown,
 }
 
+/// The `pattern: Type = expression;` shared by `let`, `let!`, and `and!`.
+pub(crate) struct Binding {
+    pub(crate) pattern: Pat,
+    pub(crate) annotation: Option<Type>,
+    pub(crate) expression: Expr,
+}
+
+/// Declares a binding's pattern, initialized with `value`.
+pub(crate) fn declare(binding: &Binding, value: &impl ToTokens) -> TokenStream2 {
+    let Binding {
+        pattern,
+        annotation,
+        ..
+    } = binding;
+    let annotation = annotation.as_ref().map(|annotation| quote!(: #annotation));
+    quote! { let #pattern #annotation = #value; }
+}
+
 /// An `and!` binding, evaluated independently of the `let!` it follows.
 pub(crate) struct AndBinding {
     pub(crate) keyword: Ident,
-    pub(crate) pattern: Pat,
-    pub(crate) computation: Expr,
+    pub(crate) binding: Binding,
 }
 
 pub(crate) enum Statement {
+    Let(Binding),
     Bind {
-        pattern: Pat,
-        computation: Expr,
+        binding: Binding,
         and_bindings: Vec<AndBinding>,
     },
     Do {
@@ -98,13 +117,30 @@ fn parse_embedded_before_brace(input: ParseStream<'_>) -> syn::Result<Expr> {
     Ok(expression)
 }
 
-/// Parses the `pattern = computation;` shared by `let!` and `and!`.
-fn parse_binding(input: ParseStream<'_>) -> syn::Result<(Pat, Expr)> {
+fn parse_annotation(input: ParseStream<'_>) -> syn::Result<Option<Type>> {
+    if !input.peek(Token![:]) {
+        return Ok(None);
+    }
+    input.parse::<Token![:]>()?;
+    input.parse().map(Some)
+}
+
+fn parse_binding(input: ParseStream<'_>) -> syn::Result<Binding> {
     let pattern = input.call(Pat::parse_single)?;
+    let annotation = parse_annotation(input)?;
     input.parse::<Token![=]>()?;
-    let computation = parse_embedded(input)?;
+    let expression = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
-    Ok((pattern, computation))
+    Ok(Binding {
+        pattern,
+        annotation,
+        expression,
+    })
+}
+
+fn parse_let(input: ParseStream<'_>) -> syn::Result<Statement> {
+    input.parse::<Token![let]>()?;
+    parse_binding(input).map(Statement::Let)
 }
 
 fn at_and_binding(input: ParseStream<'_>) -> bool {
@@ -114,18 +150,14 @@ fn at_and_binding(input: ParseStream<'_>) -> bool {
 fn parse_and_binding(input: ParseStream<'_>) -> syn::Result<AndBinding> {
     let keyword = input.parse::<Ident>()?;
     input.parse::<Token![!]>()?;
-    let (pattern, computation) = parse_binding(input)?;
-    Ok(AndBinding {
-        keyword,
-        pattern,
-        computation,
-    })
+    let binding = parse_binding(input)?;
+    Ok(AndBinding { keyword, binding })
 }
 
 fn parse_bind(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![let]>()?;
     input.parse::<Token![!]>()?;
-    let (pattern, computation) = parse_binding(input)?;
+    let binding = parse_binding(input)?;
     let mut and_bindings = Vec::new();
 
     while at_and_binding(input) {
@@ -133,8 +165,7 @@ fn parse_bind(input: ParseStream<'_>) -> syn::Result<Statement> {
     }
 
     Ok(Statement::Bind {
-        pattern,
-        computation,
+        binding,
         and_bindings,
     })
 }
@@ -231,17 +262,19 @@ fn parse_for(input: ParseStream<'_>) -> syn::Result<Statement> {
 fn parse_loop_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
     match statement_kind(input) {
         StatementKind::Let if input.peek2(Token![!]) => parse_bind(input),
+        StatementKind::Let => parse_let(input),
         StatementKind::Do if input.peek2(Token![!]) => parse_do(input),
         StatementKind::While if input.peek2(Token![!]) => parse_while(input),
         StatementKind::For if input.peek2(Token![!]) => parse_for(input),
         StatementKind::And => Err(input.error(MISPLACED_AND)),
-        _ => Err(input.error("loop bodies support `let!`, `do!`, `while!`, and `for!`")),
+        _ => Err(input.error("loop bodies support `let`, `let!`, `do!`, `while!`, and `for!`")),
     }
 }
 
 fn parse_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
     match statement_kind(input) {
         StatementKind::Let if input.peek2(Token![!]) => parse_bind(input),
+        StatementKind::Let => parse_let(input),
         StatementKind::Do if input.peek2(Token![!]) => parse_do(input),
         StatementKind::While if input.peek2(Token![!]) => parse_while(input),
         StatementKind::For if input.peek2(Token![!]) => parse_for(input),
@@ -249,10 +282,9 @@ fn parse_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
         StatementKind::Return if input.peek2(Token![!]) => parse_return_computation(input),
         StatementKind::Return => parse_return(input),
         StatementKind::And => Err(input.error(MISPLACED_AND)),
-        _ => {
-            Err(input
-                .error("expected `let!`, `do!`, `while!`, `for!`, `try!`, `return`, or `return!`"))
-        }
+        _ => Err(input.error(
+            "expected `let`, `let!`, `do!`, `while!`, `for!`, `try!`, `return`, or `return!`",
+        )),
     }
 }
 
@@ -334,6 +366,7 @@ mod tests {
     #[test]
     fn escapes_are_rejected_in_every_expression_position() {
         for source in [
+            "let a = x?; return a;",
             "let! a = x?; return a;",
             "let! a = x; and! b = y?; return a;",
             "do! x?; return 1;",

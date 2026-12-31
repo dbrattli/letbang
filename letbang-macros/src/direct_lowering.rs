@@ -2,7 +2,7 @@ use proc_macro2::{Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote};
 use syn::{Expr, Pat};
 
-use crate::syntax::{CeBody, Statement};
+use crate::syntax::{declare, CeBody, Statement};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `builder!` with `ValidationBuilder` to accumulate errors";
@@ -11,6 +11,35 @@ the first failure; use `builder!` with `ValidationBuilder` to accumulate errors"
 pub(crate) enum DirectKind {
     Result,
     Option,
+}
+
+/// Runs `rest` with the step's value bound to `value`, or exits the block.
+fn lower_step(
+    computation: &Expr,
+    value: TokenStream2,
+    rest: TokenStream2,
+    kind: DirectKind,
+) -> TokenStream2 {
+    let error = format_ident!("__ce_error", span = Span::mixed_site());
+
+    match kind {
+        DirectKind::Result => quote! {
+            match #computation {
+                ::core::result::Result::Ok(#value) => { #rest }
+                ::core::result::Result::Err(#error) => {
+                    return ::core::result::Result::Err(#error)
+                }
+            }
+        },
+        DirectKind::Option => quote! {
+            match #computation {
+                ::core::option::Option::Some(#value) => { #rest }
+                ::core::option::Option::None => {
+                    return ::core::option::Option::None
+                }
+            }
+        },
+    }
 }
 
 fn lower_while(
@@ -94,58 +123,32 @@ fn lower_direct_with_default(
     };
 
     match statement {
+        Statement::Let(binding) => {
+            let rest = lower_direct_with_default(&statements[1..], kind, default);
+            let declaration = declare(binding, &binding.expression);
+            quote! {{ #declaration #rest }}
+        }
         Statement::Bind {
-            pattern,
-            computation,
+            binding,
             and_bindings,
         } => {
-            if let Some(binding) = and_bindings.first() {
-                return syn::Error::new(binding.keyword.span(), UNSUPPORTED_AND).to_compile_error();
+            if let Some(and_binding) = and_bindings.first() {
+                return syn::Error::new(and_binding.keyword.span(), UNSUPPORTED_AND)
+                    .to_compile_error();
             }
-            let rest = lower_direct_with_default(&statements[1..], kind, default.clone());
-            let error = format_ident!("__ce_error", span = Span::mixed_site());
-
-            match kind {
-                DirectKind::Result => quote! {
-                    match #computation {
-                        ::core::result::Result::Ok(#pattern) => #rest,
-                        ::core::result::Result::Err(#error) => {
-                            return ::core::result::Result::Err(#error)
-                        }
-                    }
-                },
-                DirectKind::Option => quote! {
-                    match #computation {
-                        ::core::option::Option::Some(#pattern) => #rest,
-                        ::core::option::Option::None => {
-                            return ::core::option::Option::None
-                        }
-                    }
-                },
-            }
+            let rest = lower_direct_with_default(&statements[1..], kind, default);
+            let value = format_ident!("__ce_value", span = Span::mixed_site());
+            let declaration = declare(binding, &value);
+            lower_step(
+                &binding.expression,
+                quote!(#value),
+                quote! { #declaration #rest },
+                kind,
+            )
         }
         Statement::Do { computation } => {
-            let rest = lower_direct_with_default(&statements[1..], kind, default.clone());
-            let error = format_ident!("__ce_error", span = Span::mixed_site());
-
-            match kind {
-                DirectKind::Result => quote! {
-                    match #computation {
-                        ::core::result::Result::Ok(_) => #rest,
-                        ::core::result::Result::Err(#error) => {
-                            return ::core::result::Result::Err(#error)
-                        }
-                    }
-                },
-                DirectKind::Option => quote! {
-                    match #computation {
-                        ::core::option::Option::Some(_) => #rest,
-                        ::core::option::Option::None => {
-                            return ::core::option::Option::None
-                        }
-                    }
-                },
-            }
+            let rest = lower_direct_with_default(&statements[1..], kind, default);
+            lower_step(computation, quote!(_), rest, kind)
         }
         Statement::While { condition, body } => {
             let rest = lower_direct_with_default(&statements[1..], kind, default.clone());

@@ -2,7 +2,7 @@ use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote, quote_spanned};
 use syn::{Expr, Pat};
 
-use crate::syntax::{AndBinding, BuilderInput, Statement};
+use crate::syntax::{declare, AndBinding, Binding, BuilderInput, Statement};
 
 struct BuilderContext {
     builder: Ident,
@@ -30,27 +30,35 @@ fn letbang_path() -> TokenStream2 {
     }
 }
 
-/// Merges a `let!`/`and!` group into one computation and one matching pattern.
+/// Merges a `let!`/`and!` group into one computation, bound to `value`.
 ///
-/// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, bound
-/// by `(a, (b, c))`. Computations are still evaluated in source order.
+/// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, which is
+/// taken apart one binding at a time so that each can have its own annotation.
+/// Computations are still evaluated in source order.
 fn lower_binding_group(
-    pattern: &Pat,
-    computation: &Expr,
+    binding: &Binding,
     and_bindings: &[AndBinding],
+    value: &Ident,
     context: &BuilderContext,
 ) -> (TokenStream2, TokenStream2) {
+    let computation = &binding.expression;
     let Some((next, remaining)) = and_bindings.split_first() else {
-        return (quote!(#pattern), quote!(#computation));
+        return (quote!(#computation), declare(binding, value));
     };
     let builder = context.builder_at(next.keyword.span());
-    let (rest_pattern, rest_computation) =
-        lower_binding_group(&next.pattern, &next.computation, remaining, context);
+    let first = format_ident!("__ce_first", span = Span::mixed_site());
+    let declaration = declare(binding, &first);
+    let (rest_computation, rest_declarations) =
+        lower_binding_group(&next.binding, remaining, value, context);
 
     (
-        quote! { (#pattern, #rest_pattern) },
         quote_spanned! {next.keyword.span()=>
             #builder.merge(#computation, #rest_computation)
+        },
+        quote! {
+            let (#first, #value) = #value;
+            #declaration
+            #rest_declarations
         },
     )
 }
@@ -135,23 +143,22 @@ fn lower_builder_with_default(
     };
 
     match statement {
+        Statement::Let(binding) => {
+            let rest = lower_builder_with_default(&statements[1..], context, default);
+            let declaration = declare(binding, &binding.expression);
+            quote! {{ #declaration #rest }}
+        }
         Statement::Bind {
-            pattern,
-            computation,
+            binding,
             and_bindings,
         } => {
-            let (pattern, computation) =
-                lower_binding_group(pattern, computation, and_bindings, context);
-            let rest = lower_builder_with_default(&statements[1..], context, default.clone());
             let value = format_ident!("__ce_value", span = Span::mixed_site());
+            let (computation, declarations) =
+                lower_binding_group(binding, and_bindings, &value, context);
+            let rest = lower_builder_with_default(&statements[1..], context, default);
 
             quote! {
-                #builder.bind(#computation,
-                    move |#value| {
-                        let #pattern = #value;
-                        #rest
-                    },
-                )
+                #builder.bind(#computation, move |#value| { #declarations #rest })
             }
         }
         Statement::Do { computation } => {

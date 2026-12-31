@@ -31,6 +31,7 @@ reject them unless they stay within a scope of their own.
 
 | Syntax | Expansion |
 |---|---|
+| `let` | an ordinary `let`, with no method call |
 | `let!`, `do!` | `bind(step, continuation)` |
 | `let!` with `and!` | `bind(merge(first, second), continuation)` |
 | `return` | `return_(value)` |
@@ -41,7 +42,8 @@ reject them unless they stay within a scope of their own.
 | the whole block | `run(delay(body))` |
 
 Larger `and!` groups nest to the right, so `a, b, c` becomes
-`merge(a, merge(b, c))`. Loop bodies end in `return_(())`.
+`merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
+the start of the continuation. Loop bodies end in `return_(())`.
 
 `run(delay(body))` lets a builder decide when the block starts. The provided
 builders run the body straight away. For `State`, `Parser`, and the async

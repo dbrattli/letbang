@@ -96,8 +96,9 @@ let computation = builder! {
     AsyncResultBuilder::<&str>::new();
     let! a = half(8);
     and! b = half(6);
+    let sum = a + b;
     let! c = half(a);
-    return a + b + c;
+    return sum + c;
 };
 
 assert_eq!(block_on(computation), Ok(9));
@@ -159,6 +160,7 @@ assert_eq!(parser.parse("ab!"), Ok((("a", "b"), "!")));
 
 | Form | Meaning |
 |---|---|
+| `let pattern = value;` | Bind an ordinary value |
 | `let! pattern = step;` | Run a step and bind its value |
 | `and! pattern = step;` | Bind an independent step; must follow a `let!` or `and!` |
 | `do! step;` | Run a step and ignore its value |
@@ -169,7 +171,8 @@ assert_eq!(parser.parse("ab!"), Ok((("a", "b"), "!")));
 | `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
 
 A block ends with `return`, `return!`, or `try!`, and so do both parts of a
-`try!`. Loop bodies can contain `let!`, `and!`, `do!`, and other loops.
+`try!`. Loop bodies can contain `let`, `let!`, `and!`, `do!`, and other loops.
+Bindings can have a type, as in `let! x: i32 = step;`.
 
 ```rust
 use letbang::result;
@@ -199,8 +202,9 @@ assert_eq!(recovered, Ok(7));
 
 ## Limitations
 
-- **Bindings:** plain `let` statements and type annotations are not supported
-  inside a block, and patterns must be irrefutable.
+- **Bindings:** patterns must be irrefutable, and there is no `let ... else`.
+- **Statements:** a block contains only the forms above. Put other statements in
+  the braces of an ordinary expression, such as `let _ = { ... };`.
 - **Control flow:** `?`, `return`, `break`, `continue`, and `.await` cannot leave
   an expression inside a block, and are compile errors. Use `let!` in place of
   `?`. They still work within a closure, `async` block, or ordinary loop. The
