@@ -17,4 +17,4 @@ pub use builder::{
 };
 pub use letbang_macros::{builder, option, result};
 pub use send_async_builder::{SendAsyncResult, SendAsyncResultBuilder};
-pub use validation::{Validation, ValidationBuilder};
+pub use validation::{IntoErrors, Validation, ValidationBuilder};

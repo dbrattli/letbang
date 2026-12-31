@@ -9,9 +9,9 @@ struct Signup {
     age: u8,
 }
 
-fn name(input: &str) -> Validation<String, &'static str> {
+fn name(input: &str) -> Result<String, &'static str> {
     if input.is_empty() {
-        Err(vec!["name is empty"])
+        Err("name is empty")
     } else {
         Ok(input.to_owned())
     }
@@ -94,7 +94,7 @@ fn and_evaluates_computations_in_source_order() {
     };
 
     let value = builder! {
-        ValidationBuilder::new();
+        ValidationBuilder::<&str>::new();
         let! a = visit(1);
         and! b = visit(2);
         and! c = visit(3);
@@ -130,10 +130,59 @@ fn and_supports_patterns_and_loop_bodies() {
             let! _name = name(raw_name);
             and! _email = email(raw_email);
         }
-        let! (a, b) = Ok((1, 2));
-        and! [c, d] = Ok([3, 4]);
+        let! (a, b) = Ok::<_, &str>((1, 2));
+        and! [c, d] = Ok::<_, &str>([3, 4]);
         return a + b + c + d;
     };
 
     assert_eq!(value, Err(vec!["name is empty", "email has no @"]));
+}
+
+#[test]
+fn plain_results_work_in_let_and_do() {
+    fn check(value: i32) -> Result<i32, String> {
+        if value > 0 {
+            Ok(value)
+        } else {
+            Err(format!("{value} is not positive"))
+        }
+    }
+
+    let validate = |value: i32| {
+        builder! {
+            ValidationBuilder::new();
+            let! checked = check(value);
+            do! check(value - 5);
+            return checked;
+        }
+    };
+
+    assert_eq!(validate(6), Ok(6));
+    assert_eq!(validate(0), Err(vec!["0 is not positive".to_owned()]));
+    assert_eq!(validate(3), Err(vec!["-2 is not positive".to_owned()]));
+}
+
+#[test]
+fn nested_validations_are_flattened() {
+    let contact = builder! {
+        ValidationBuilder::<&str>::new();
+        let! email = email("nope");
+        and! age = age("old");
+        return (email, age);
+    };
+    let person = builder! {
+        ValidationBuilder::<&str>::new();
+        let! name = name("");
+        and! contact = contact;
+        return (name, contact);
+    };
+
+    assert_eq!(
+        person,
+        Err(vec![
+            "name is empty",
+            "email has no @",
+            "age is not a number"
+        ])
+    );
 }

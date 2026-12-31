@@ -1,17 +1,17 @@
 //! Reports every invalid field at once: `cargo run --example validation`.
 
-use letbang::{builder, Validation, ValidationBuilder};
+use letbang::{builder, ValidationBuilder};
 
-fn name(input: &str) -> Validation<String, &'static str> {
+fn name(input: &str) -> Result<String, &'static str> {
     if input.is_empty() {
-        Err(vec!["name is empty"])
+        Err("name is empty")
     } else {
         Ok(input.to_owned())
     }
 }
 
-fn age(input: &str) -> Validation<u8, &'static str> {
-    input.parse().map_err(|_| vec!["age is not a number"])
+fn age(input: &str) -> Result<u8, &'static str> {
+    input.parse().map_err(|_| "age is not a number")
 }
 
 fn main() {

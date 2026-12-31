@@ -10,18 +10,18 @@ code or provide transparent F# compatibility.
 `and!` are independent: every one is checked, and all errors are reported.
 
 ```rust
-use letbang::{builder, Validation, ValidationBuilder};
+use letbang::{builder, ValidationBuilder};
 
-fn name(input: &str) -> Validation<String, &'static str> {
+fn name(input: &str) -> Result<String, &'static str> {
     if input.is_empty() {
-        Err(vec!["name is empty"])
+        Err("name is empty")
     } else {
         Ok(input.to_owned())
     }
 }
 
-fn age(input: &str) -> Validation<u8, &'static str> {
-    input.parse().map_err(|_| vec!["age is not a number"])
+fn age(input: &str) -> Result<u8, &'static str> {
+    input.parse().map_err(|_| "age is not a number")
 }
 
 let person = builder! {
@@ -34,13 +34,23 @@ let person = builder! {
 assert_eq!(person, Err(vec!["name is empty", "age is not a number"]));
 ```
 
-`Validation<T, E>` is an alias for `Result<T, Vec<E>>`. Computations run in
-source order and cannot refer to each other's bindings. A following `let!` can
-use all of them, and only runs if the whole group succeeded.
+The block produces a `Validation<T, E>`, an alias for `Result<T, Vec<E>>`.
+`let!`, `and!`, and `do!` accept that or a plain `Result<T, E>`, so ordinary
+functions work unchanged and blocks can be nested. `return!` takes only a
+`Validation`.
 
-`and!` lowers to `MergeBuilder::merge`, a trait separate from `Builder`.
-Of the provided builders, `ValidationBuilder` and `AsyncResultBuilder` implement
-it, the latter to [run steps concurrently](#async-result-builder). Using `and!`
+Because both forms are accepted, the compiler sometimes needs help. If every
+step returns a `Validation`, name the error type:
+`ValidationBuilder::<&str>::new()`. A literal `Ok(1)` needs `Ok::<_, &str>(1)`.
+
+Computations run in source order and cannot refer to each other's bindings. A
+following `let!` can use all of them, and only runs if the whole group
+succeeded.
+
+`and!` lowers to the builder's `merge` method, which can come from the
+`MergeBuilder` trait or be an inherent method. Of the provided builders,
+`ValidationBuilder` has one, and so do the two async builders, which use it to
+[run steps concurrently](#async-result-builder). Using `and!`
 with another builder, or in `result!` and `option!`, is a compile error.
 
 ## Surface syntax
