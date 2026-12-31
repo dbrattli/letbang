@@ -1,7 +1,7 @@
-//! Computational-expression macros for Rust.
+//! Computation-expression macros for Rust.
 //!
 //! This crate is a spike, not a complete implementation of F#-style
-//! computational expressions. See the crate README for the supported grammar
+//! computation expressions. See the crate README for the supported grammar
 //! and the intentionally different lowering strategies.
 
 pub mod async_builder;

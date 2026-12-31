@@ -90,7 +90,7 @@ fn lower_direct_with_default(
 ) -> TokenStream2 {
     let Some(statement) = statements.first() else {
         return default
-            .unwrap_or_else(|| quote! { compile_error!("empty computational expression"); });
+            .unwrap_or_else(|| quote! { compile_error!("empty computation expression"); });
     };
 
     match statement {

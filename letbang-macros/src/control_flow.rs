@@ -11,7 +11,7 @@ use syn::{Expr, Label, Lifetime};
 
 const TRY: &str = "`?` would exit this block, not the enclosing function; use `let!` instead";
 const RETURN: &str = "`return` is only supported as the final statement of the block";
-const LOOP_JUMP: &str = "`break` and `continue` cannot leave a computational expression's loop";
+const LOOP_JUMP: &str = "`break` and `continue` cannot leave a computation expression's loop";
 const AWAIT: &str = "`.await` is not supported here; use `let!` with `AsyncResultBuilder`";
 
 /// Reports every escaping construct in `expression` as one combined error.

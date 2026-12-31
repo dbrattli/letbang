@@ -1,7 +1,7 @@
 # letbang: computation expressions for Rust
 
 This repository is a small proof of concept for an idiomatic Rust DSL inspired
-by F# computational expressions. It does **not** attempt to accept F# source
+by F# computation expressions. It does **not** attempt to accept F# source
 code or provide transparent F# compatibility.
 
 ## Accumulating errors with `and!`
@@ -188,7 +188,7 @@ assert_eq!(value, Ok(6));
 
 ## Try and with
 
-`try!` protects a computational expression and runs a handler when its error
+`try!` protects a computation expression and runs a handler when its error
 channel fails. The protected body and handler must produce the same computation
 type and end in `return` or `return!`. For `Result`, the handler receives the
 `Err` value; for `Option`, it receives `()` when the computation returns `None`.

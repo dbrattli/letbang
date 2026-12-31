@@ -131,7 +131,7 @@ fn lower_builder_with_default(
     let builder = &context.builder;
     let Some(statement) = statements.first() else {
         return default
-            .unwrap_or_else(|| quote! { compile_error!("empty computational expression"); });
+            .unwrap_or_else(|| quote! { compile_error!("empty computation expression"); });
     };
 
     match statement {
