@@ -6,7 +6,6 @@ use crate::syntax::{AndBinding, BuilderInput, Statement};
 
 struct BuilderContext {
     builder: Ident,
-    crate_path: TokenStream2,
 }
 
 impl BuilderContext {
@@ -45,14 +44,13 @@ fn lower_binding_group(
         return (quote!(#pattern), quote!(#computation));
     };
     let builder = context.builder_at(next.keyword.span());
-    let crate_path = &context.crate_path;
     let (rest_pattern, rest_computation) =
         lower_binding_group(&next.pattern, &next.computation, remaining, context);
 
     (
         quote! { (#pattern, #rest_pattern) },
         quote_spanned! {next.keyword.span()=>
-            #crate_path::MergeBuilder::merge(#builder, #computation, #rest_computation)
+            #builder.merge(#computation, #rest_computation)
         },
     )
 }
@@ -65,20 +63,11 @@ fn lower_for(
     context: &BuilderContext,
 ) -> TokenStream2 {
     let builder = &context.builder;
-    let crate_path = &context.crate_path;
     let item = format_ident!("__ce_item", span = Span::mixed_site());
-    let body = lower_builder_with_default(
-        body,
-        context,
-        Some(quote! { #crate_path::Builder::return_(#builder, ()) }),
-    );
+    let body = lower_builder_with_default(body, context, Some(quote! { #builder.return_(()) }));
 
     quote! {
-        #crate_path::Builder::bind(
-            #builder,
-            #crate_path::Builder::for_(
-                #builder,
-                #iterable,
+        #builder.bind(#builder.for_(#iterable,
                 move |#item| {
                     let #pattern = #item;
                     #body
@@ -96,19 +85,10 @@ fn lower_while(
     context: &BuilderContext,
 ) -> TokenStream2 {
     let builder = &context.builder;
-    let crate_path = &context.crate_path;
-    let body = lower_builder_with_default(
-        body,
-        context,
-        Some(quote! { #crate_path::Builder::return_(#builder, ()) }),
-    );
+    let body = lower_builder_with_default(body, context, Some(quote! { #builder.return_(()) }));
 
     quote! {
-        #crate_path::Builder::bind(
-            #builder,
-            #crate_path::Builder::while_(
-                #builder,
-                move || #condition,
+        #builder.bind(#builder.while_(move || #condition,
                 move || {
                     #body
                 },
@@ -125,15 +105,12 @@ fn lower_try_with(
     context: &BuilderContext,
 ) -> TokenStream2 {
     let builder = &context.builder;
-    let crate_path = &context.crate_path;
     let protected = lower_builder(body, context);
     let handler = lower_builder(handler, context);
     let error = format_ident!("__ce_error", span = Span::mixed_site());
 
     quote! {
-        #crate_path::Builder::try_with(
-            #builder,
-            #protected,
+        #builder.try_with(#protected,
             move |#error| {
                 let #pattern = #error;
                 #handler
@@ -152,7 +129,6 @@ fn lower_builder_with_default(
     default: Option<TokenStream2>,
 ) -> TokenStream2 {
     let builder = &context.builder;
-    let crate_path = &context.crate_path;
     let Some(statement) = statements.first() else {
         return default
             .unwrap_or_else(|| quote! { compile_error!("empty computational expression"); });
@@ -170,9 +146,7 @@ fn lower_builder_with_default(
             let value = format_ident!("__ce_value", span = Span::mixed_site());
 
             quote! {
-                #crate_path::Builder::bind(
-                    #builder,
-                    #computation,
+                #builder.bind(#computation,
                     move |#value| {
                         let #pattern = #value;
                         #rest
@@ -184,7 +158,7 @@ fn lower_builder_with_default(
             let rest = lower_builder_with_default(&statements[1..], context, default.clone());
 
             quote! {
-                #crate_path::Builder::bind(#builder, #computation, move |_| #rest)
+                #builder.bind(#computation, move |_| #rest)
             }
         }
         Statement::While { condition, body } => {
@@ -205,33 +179,31 @@ fn lower_builder_with_default(
             handler,
         } => lower_try_with(body, pattern, handler, context),
         Statement::Return { value } => {
-            quote! { #crate_path::Builder::return_(#builder, #value) }
+            quote! { #builder.return_(#value) }
         }
         Statement::ReturnComputation { computation } => quote! { #computation },
     }
 }
 
+/// Operations are emitted as method calls, so a builder can provide them either
+/// by implementing `Builder` or as inherent methods with stricter bounds.
 pub(crate) fn expand_builder(input: BuilderInput) -> TokenStream2 {
     let context = BuilderContext {
         builder: format_ident!("__ce_builder", span = Span::mixed_site()),
-        crate_path: letbang_path(),
     };
     let body = lower_builder(&input.body.statements, &context);
-    let BuilderContext {
-        builder,
-        crate_path,
-    } = context;
+    let builder = context.builder;
     let builder_expression = input.builder;
+    let crate_path = letbang_path();
 
     quote! {
         {
+            #[allow(unused_imports)]
+            use #crate_path::{Builder as _, MergeBuilder as _};
             let #builder = #builder_expression;
-            #crate_path::Builder::run(
-                #builder,
-                #crate_path::Builder::delay(#builder, move || {
-                    #body
-                }),
-            )
+            #builder.run(#builder.delay(move || {
+                #body
+            }))
         }
     }
 }

@@ -304,6 +304,17 @@ returned and the unfinished steps are dropped, which cancels them at their
 current `.await`. If several steps fail in the same poll, the first in source
 order wins. The steps share one task, so they are concurrent but not parallel.
 
+### Multi-threaded executors
+
+`AsyncResult` is not `Send`, so `tokio::spawn` rejects it. Use
+`SendAsyncResultBuilder` and `SendAsyncResult` there. They behave the same, but
+everything the block captures or holds between steps must be `Send`.
+
+The `Builder` trait cannot express that requirement, so this builder does not
+implement it. `builder!` emits method calls such as `builder.bind(...)`, which
+also accept inherent methods with stricter bounds. Your own builders can do the
+same.
+
 ## Deliberately not implemented yet
 
 This spike does not yet cover finalization or `yield`.
