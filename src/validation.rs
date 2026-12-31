@@ -12,6 +12,19 @@ pub type Validation<T, E> = Result<T, Vec<E>>;
 /// Bindings joined by `and!` are all checked and their errors are collected in
 /// source order. A later `let!` may depend on earlier values, so it only runs
 /// once everything before it has succeeded.
+///
+/// ```
+/// use letbang::{builder, Validation, ValidationBuilder};
+///
+/// let sum: Validation<i32, &str> = builder! {
+///     ValidationBuilder::new();
+///     let! a = Err::<i32, _>(vec!["bad a"]);
+///     and! b = Err::<i32, _>(vec!["bad b"]);
+///     return a + b;
+/// };
+///
+/// assert_eq!(sum, Err(vec!["bad a", "bad b"]));
+/// ```
 pub struct ValidationBuilder<E> {
     marker: PhantomData<fn() -> E>,
 }
