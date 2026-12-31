@@ -2,7 +2,7 @@ use letbang::option;
 
 fn main() {
     let _ = option! {
-        println!("hello");
+        use std::fmt;
         return 1;
     };
 }

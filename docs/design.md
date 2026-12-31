@@ -52,6 +52,7 @@ scope of their own.
 | Syntax | Expansion |
 |---|---|
 | `let` | an ordinary `let`, with no method call |
+| a plain expression | an ordinary statement, with no method call |
 | `let!`, `do!` | `bind(step, continuation)` |
 | `let!` with `and!` | `bind(merge(first, second), continuation)` |
 | `return` | `return_(value)` |
@@ -68,7 +69,8 @@ scope of their own.
 Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
 the start of the continuation. For `do!`, the continuation requires the value to be
-`()`, so that no value is lost by accident. Loop bodies end in `return_(())`.
+`()`, so that no value is lost by accident. Loop bodies end in
+`return_(())`, and so do blocks that leave out their final `return ();`.
 
 ### Conditions
 

@@ -1,13 +1,13 @@
 use syn::parse::{Parse, ParseStream};
-use syn::{braced, Expr, Ident, Pat, Token, Type};
+use syn::{braced, parse_quote_spanned, Expr, Ident, Pat, Token, Type};
 
 use crate::control_flow::reject_escapes;
-use crate::flow::{always_returns, contains_yield};
+use crate::flow::{always_returns, contains_yield, end_without_value};
 
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
 const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, \
-`match!`, `try!`, `yield`, `yield!`, `return`, or `return!`";
+`match!`, `try!`, `yield`, `yield!`, `return`, `return!`, or an expression";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatementKind {
@@ -66,6 +66,10 @@ pub(crate) enum Statement {
     },
     Do {
         computation: Expr,
+    },
+    /// An ordinary expression, run for its effect.
+    Plain {
+        expression: Expr,
     },
     While {
         condition: Expr,
@@ -204,6 +208,19 @@ fn parse_do(input: ParseStream<'_>) -> syn::Result<Statement> {
     let computation = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
     Ok(Statement::Do { computation })
+}
+
+fn parse_plain(input: ParseStream<'_>) -> syn::Result<Statement> {
+    let start = input.cursor();
+    let expression = parse_embedded(input).map_err(|error| {
+        if input.cursor() == start {
+            input.error(UNKNOWN_STATEMENT)
+        } else {
+            error
+        }
+    })?;
+    input.parse::<Token![;]>()?;
+    Ok(Statement::Plain { expression })
 }
 
 fn parse_return_computation(input: ParseStream<'_>) -> syn::Result<Statement> {
@@ -406,20 +423,27 @@ fn parse_statement(input: ParseStream<'_>, place: Place) -> syn::Result<Statemen
         StatementKind::Try if input.peek2(Token![!]) => parse_try_with(input),
         StatementKind::Return if input.peek2(Token![!]) => parse_return_computation(input),
         StatementKind::Return => parse_return(input),
+        StatementKind::Unknown => parse_plain(input),
         _ => Err(input.error(UNKNOWN_STATEMENT)),
     }
 }
 
 impl Parse for CeBody {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let statements = parse_statements(input, Place::Block)?;
+        let mut statements = parse_statements(input, Place::Block)?;
 
-        if !always_returns(&statements) && !contains_yield(&statements) {
+        if contains_yield(&statements) || always_returns(&statements) {
+            return Ok(Self { statements });
+        }
+        let Some(end) = end_without_value(&statements) else {
             return Err(input.error(
                 "expected a final `return ...;`, `return! ...;`, or `try!` form, \
                 or an `if` and `else`, or a `match`, whose branches all end in one",
             ));
-        }
+        };
+        statements.push(Statement::Return {
+            value: parse_quote_spanned!(end=> ()),
+        });
 
         Ok(Self { statements })
     }
@@ -484,6 +508,7 @@ mod tests {
             "let! a = x?; return a;",
             "let! a = x; and! b = y?; return a;",
             "do! x?; return 1;",
+            "f(x?); return 1;",
             "while! x? { do! y; } return 1;",
             "if x? { do! y; } return 1;",
             "match x? { y => { do! y; } } return 1;",
@@ -512,7 +537,33 @@ mod tests {
         ] {
             assert!(syn::parse_str::<CeBody>(source).is_ok(), "{source}");
         }
-        assert!(parse_error("for! x in xs { do! x; }").contains("expected a final"));
+        assert!(parse_error("let! x = xs;").contains("expected a final"));
+    }
+
+    #[test]
+    fn a_block_without_a_value_may_omit_the_final_return() {
+        for source in [
+            "do! x;",
+            "f(x);",
+            "x += 1;",
+            "for! x in xs { do! x; }",
+            "while! x { f(); }",
+            "if x { do! y; }",
+            "match x { 1 => { do! y; } _ => {} }",
+            "if x { return (); } do! y;",
+            "try! { do! x; } with e => { f(e); }",
+        ] {
+            let body = syn::parse_str::<CeBody>(source).unwrap();
+            assert!(always_returns(&body.statements), "{source}");
+        }
+        for source in [
+            "",
+            "let x = 1;",
+            "do! x; let! y = z;",
+            "if x { return (); }",
+        ] {
+            assert!(parse_error(source).contains("expected a final"), "{source}");
+        }
     }
 
     #[test]

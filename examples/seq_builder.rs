@@ -188,6 +188,22 @@ mod tests {
     }
 
     #[test]
+    fn plain_statements_run_when_the_consumer_reaches_them() {
+        let log = &RefCell::new(Vec::new());
+        let mut items = seq! {
+            log.borrow_mut().push("start");
+            yield 1;
+            log.borrow_mut().push("end");
+        };
+
+        assert!(log.borrow().is_empty());
+        assert_eq!(items.next(), Some(1));
+        assert_eq!(*log.borrow(), ["start"]);
+        assert_eq!(items.next(), None);
+        assert_eq!(*log.borrow(), ["start", "end"]);
+    }
+
+    #[test]
     fn match_arms_can_yield() {
         let items = seq! {
             for! step in [Some("a"), None, Some("b")] {

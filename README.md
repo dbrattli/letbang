@@ -153,6 +153,7 @@ smaller builder without the traits.
 | `if condition { ... } else { ... }` | Choose which steps to run; `else if` and `if let` work too |
 | `match value { pattern => { ... } }` | Choose by pattern; each arm needs braces |
 | `match! step { pattern => { ... } }` | Run a step and choose by its value |
+| `expression;` | Run ordinary code whose value is `()`, such as `println!("...")` |
 | `yield value;` | Produce an item, in builders for sequences |
 | `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
@@ -160,7 +161,8 @@ smaller builder without the traits.
 | `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
 
 A block ends with `return`, `return!`, or `try!`, and so do both parts of a
-`try!`. A block that uses `yield` can end anywhere. An `if` or `match` can also `return` early,
+`try!`. A block whose value is `()` can leave out a final `return ();`, unless it
+ends in a `let` or `let!`. A block that uses `yield` can end anywhere. An `if` or `match` can also `return` early,
 but not from inside a loop: loop bodies can contain everything except `return`,
 `return!`, and `try!`.
 Bindings can have a type, as in `let! x: i32 = step;`.
@@ -196,8 +198,8 @@ assert_eq!(recovered, Ok(7));
 ## Limitations
 
 - **Bindings:** patterns must be irrefutable, and there is no `let ... else`.
-- **Statements:** a block contains only the forms above. Put other statements in
-  the braces of an ordinary expression, such as `let _ = { ... };`.
+- **Statements:** items such as `use` and `fn`, and ordinary `for`, `while`, and
+  `loop` without a final `;`, must be inside braces, as in `{ ... };`.
 - **Control flow:** `?`, `return`, `break`, `continue`, and `.await` cannot leave
   an expression inside a block, and are compile errors. Use `let!` in place of
   `?`. They still work within a closure, `async` block, or ordinary loop. The
@@ -207,6 +209,7 @@ assert_eq!(recovered, Ok(7));
 - **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
 - **Captures:** `builder!` and `async_result!` take ownership of the variables
   they use. Pass a reference to keep using a variable afterwards.
+  Changing a captured number in a `builder!` loop only changes a copy; use a `Cell`.
 - **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
   cannot borrow a value from an earlier step. A variable used inside a loop cannot
   be used again after it, nor one used in a `try!` body in its handler, unless it

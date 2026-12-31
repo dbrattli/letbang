@@ -12,7 +12,7 @@ use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::syntax::{AndBinding, Arm, Binding, Branch, CeBody, Scrutinee, Statement};
-use crate::unit_step::require_unit;
+use crate::unit_step::{lower_plain, require_unit};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
@@ -236,6 +236,7 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             and_bindings,
         } => lower_bind(binding, and_bindings, kind),
         Statement::Do { computation } => require_unit(computation, &kind.run_step(computation)),
+        Statement::Plain { expression } => lower_plain(expression),
         Statement::While { condition, body } => {
             let body = lower_statements(body, kind);
             quote! { while #condition { #body } }

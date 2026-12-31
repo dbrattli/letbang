@@ -8,7 +8,7 @@ use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::flow::{always_returns, contains_yield, may_return};
 use crate::syntax::{BuilderInput, Scrutinee, Statement};
-use crate::unit_step::require_unit;
+use crate::unit_step::{lower_plain, require_unit};
 
 /// What the statements of a block produce between them.
 #[derive(Clone, Copy)]
@@ -199,6 +199,11 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
             let value = format_ident!("__ce_value", span = location);
             let check = require_unit(computation, &value);
             quote! { #builder.bind(#computation, move |#value| { #check #rest }) }
+        }
+        Statement::Plain { expression } => {
+            let statement = lower_plain(expression);
+            let rest = lower_builder(remaining, context);
+            quote! {{ #statement #rest }}
         }
         Statement::While { condition, body } => {
             context.then(lower_while(condition, body, context), remaining)
