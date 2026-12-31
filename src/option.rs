@@ -17,14 +17,11 @@ impl<'a> Builder<'a> for OptionBuilder {
     type Deferred<T: 'a> = DeferredComputation<'a, Option<T>>;
     type Error = ();
 
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<T>
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, f: F) -> Self::Computation<T>
     where
         F: FnOnce(()) -> Option<T> + 'a,
     {
-        match computation {
-            Some(value) => Some(value),
-            None => f(()),
-        }
+        self.run(body).or_else(|| f(()))
     }
 
     fn bind<T: 'a, U: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<U>

@@ -8,7 +8,7 @@
 #[doc = include_str!("../docs/design.md")]
 struct DesignNotes;
 
-/// A deferred computation that can be invoked once by `run`.
+/// A delayed block, for builders that run their blocks at once.
 pub type DeferredComputation<'a, C> = Box<dyn FnOnce() -> C + 'a>;
 
 /// A minimal monadic builder interface.
@@ -16,12 +16,18 @@ pub type DeferredComputation<'a, C> = Box<dyn FnOnce() -> C + 'a>;
 /// `Computation<T>` is the builder's representation of a computation producing
 /// a `T`. The lifetime parameter allows lazy computations to capture
 /// borrowed values. Builders are `Copy` so the macro can duplicate them into
-/// nested `move` closures. `Delay` and `Run` provide basic deferred execution.
+/// nested `move` closures.
+///
+/// `delay` and `run` decide when a block starts. A lazy builder makes a delayed
+/// block an ordinary computation that starts the block when it is used, and `run`
+/// returns it unchanged. An eager one stores the block in a
+/// `DeferredComputation`, and `run` calls it.
 pub trait Builder<'a>: Copy {
     type Computation<T>
     where
         T: 'a;
 
+    /// A block, or the protected body of `try!`, that has not started.
     type Deferred<T>
     where
         T: 'a;
@@ -44,8 +50,8 @@ pub trait Builder<'a>: Copy {
 
     fn run<T: 'a>(self, deferred: Self::Deferred<T>) -> Self::Computation<T>;
 
-    /// Runs `f` when `computation` fails, or returns its successful value.
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<T>
+    /// Runs `body`, and then `f` if it fails.
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, f: F) -> Self::Computation<T>
     where
         F: FnOnce(Self::Error) -> Self::Computation<T> + 'a;
 

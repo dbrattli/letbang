@@ -5,7 +5,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use letbang::{builder, Builder, DeferredComputation};
+use letbang::{builder, Builder};
 
 /// Parses exactly `expected`.
 fn token<'a>(expected: &'static str) -> Parser<'a, ()> {
@@ -103,6 +103,9 @@ impl<'a, A> Parser<'a, A> {
 }
 
 /// A builder for `Parser` computations.
+///
+/// It is lazy: a delayed block is itself a parser, which starts the block when it
+/// is given input, so `run` has nothing left to do.
 pub struct ParserBuilder<'a> {
     marker: PhantomData<&'a str>,
 }
@@ -131,14 +134,14 @@ impl<'a> Default for ParserBuilder<'a> {
 
 impl<'a> Builder<'a> for ParserBuilder<'a> {
     type Computation<T: 'a> = Parser<'a, T>;
-    type Deferred<T: 'a> = DeferredComputation<'a, Parser<'a, T>>;
+    type Deferred<T: 'a> = Parser<'a, T>;
     type Error = ParseError;
 
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<T>
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, f: F) -> Self::Computation<T>
     where
         F: FnOnce(ParseError) -> Parser<'a, T> + 'a,
     {
-        Parser::new(move |input| match computation.parse(input) {
+        Parser::new(move |input| match body.parse(input) {
             Ok((value, remaining)) => Ok((value, remaining)),
             Err(error) => f(error).parse(input),
         })
@@ -165,11 +168,11 @@ impl<'a> Builder<'a> for ParserBuilder<'a> {
     where
         F: FnOnce() -> Self::Computation<T> + 'a,
     {
-        Box::new(f)
+        Parser::new(move |input| f().parse(input))
     }
 
     fn run<T: 'a>(self, deferred: Self::Deferred<T>) -> Self::Computation<T> {
-        deferred()
+        deferred
     }
 
     fn for_<I, F>(self, iterable: I, f: F) -> Self::Computation<()>
@@ -233,19 +236,51 @@ mod tests {
     }
 
     #[test]
-    fn nothing_after_the_first_step_runs_before_parsing() {
+    fn nothing_runs_before_parsing() {
         let steps = Cell::new(0);
         let steps = &steps;
+        let counted_number = move || {
+            steps.set(steps.get() + 1);
+            number()
+        };
         let parser = builder! {
             ParserBuilder::new();
-            let! major = number();
-            let _ = { steps.set(steps.get() + 1); };
-            return major;
+            let! major = counted_number();
+            do! token(".");
+            try! {
+                let! minor = counted_number();
+                return (major, minor);
+            } with _error => {
+                return (major, 0);
+            }
         };
 
         assert_eq!(steps.get(), 0);
-        assert_eq!(parser.parse("12"), Ok((12, "")));
-        assert_eq!(steps.get(), 1);
+        assert_eq!(parser.parse("1.2"), Ok(((1, 2), "")));
+        assert_eq!(steps.get(), 2);
+    }
+
+    #[test]
+    fn a_protected_body_does_not_run_before_parsing() {
+        let started = Cell::new(false);
+        let started = &started;
+        let protected = move || {
+            started.set(true);
+            number()
+        };
+        let parser = builder! {
+            ParserBuilder::new();
+            try! {
+                let! value = protected();
+                return value;
+            } with _error => {
+                return 0;
+            }
+        };
+
+        assert!(!started.get());
+        assert_eq!(parser.parse("x"), Ok((0, "x")));
+        assert!(started.get());
     }
 
     #[test]

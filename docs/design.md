@@ -59,16 +59,25 @@ scope of their own.
 | `return!` | the expression itself, with no method call |
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
-| `try!` | `try_with(protected, handler)` |
+| `try!` | `try_with(delay(protected), handler)` |
 | the whole block | `run(delay(body))` |
 
 Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
 the start of the continuation. Loop bodies end in `return_(())`.
 
-`run(delay(body))` lets a builder decide when the block starts. `ResultBuilder` and
-`OptionBuilder` run the body straight away. So do the state and parser examples, but
-there that only constructs a computation, which does its work when it is run.
+## Laziness
+
+`delay` and `run` let a builder decide when a block starts:
+
+- **A lazy builder** makes the delayed block an ordinary computation that starts the
+  block when it is used, and `run` returns it unchanged. The parser and state
+  [examples](../examples) do this, so not even the first step runs early.
+- **An eager builder** stores the block, and `run` calls it. `ResultBuilder` and
+  `OptionBuilder` do this.
+
+The protected body of `try!` is delayed too, so that a builder can start it inside
+`try_with`. Loop bodies and the rest of a block are closures already.
 
 ## Traits or inherent methods
 
@@ -152,4 +161,3 @@ For builders that implement the traits, see [`parser_builder`][parser],
 
 - `yield`, `use!`, `try`/`finally`, and custom operations.
 - `break`, `continue`, and early `return` in `for!` and `while!`.
-- Richer laziness than `run(delay(body))` offers.

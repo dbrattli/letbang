@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use letbang::{builder, Builder, DeferredComputation};
+use letbang::{builder, Builder};
 
 const FIRST_ID: u32 = 7;
 
@@ -52,6 +52,9 @@ impl<'a, S, A> State<'a, S, A> {
 }
 
 /// A builder for `State` computations.
+///
+/// It is lazy: a delayed block is itself a `State`, which starts the block when it
+/// is given one, so `run` has nothing left to do.
 pub struct StateBuilder<'a, S> {
     marker: PhantomData<&'a S>,
 }
@@ -80,14 +83,14 @@ impl<'a, S> Default for StateBuilder<'a, S> {
 
 impl<'a, S: 'a> Builder<'a> for StateBuilder<'a, S> {
     type Computation<T: 'a> = State<'a, S, T>;
-    type Deferred<T: 'a> = DeferredComputation<'a, State<'a, S, T>>;
+    type Deferred<T: 'a> = State<'a, S, T>;
     type Error = Infallible;
 
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, _f: F) -> Self::Computation<T>
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, _f: F) -> Self::Computation<T>
     where
         F: FnOnce(Infallible) -> State<'a, S, T> + 'a,
     {
-        computation
+        body
     }
 
     fn bind<T: 'a, U: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<U>
@@ -111,11 +114,11 @@ impl<'a, S: 'a> Builder<'a> for StateBuilder<'a, S> {
     where
         F: FnOnce() -> Self::Computation<T> + 'a,
     {
-        Box::new(f)
+        State::new(move |state| f().run(state))
     }
 
     fn run<T: 'a>(self, deferred: Self::Deferred<T>) -> Self::Computation<T> {
-        deferred()
+        deferred
     }
 
     fn for_<I, F>(self, iterable: I, f: F) -> Self::Computation<()>
@@ -227,5 +230,24 @@ mod tests {
         };
 
         assert_eq!(computation.run(3), (4, 4));
+    }
+
+    #[test]
+    fn nothing_runs_before_the_state_is_supplied() {
+        let started = Cell::new(false);
+        let started = &started;
+        let first = move || {
+            started.set(true);
+            next_id()
+        };
+        let computation = builder! {
+            StateBuilder::<u32>::new();
+            let! id = first();
+            return id;
+        };
+
+        assert!(!started.get());
+        assert_eq!(computation.run(FIRST_ID), (FIRST_ID, FIRST_ID + 1));
+        assert!(started.get());
     }
 }

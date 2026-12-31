@@ -36,11 +36,11 @@ impl<'a, E: 'a> Builder<'a> for ResultBuilder<E> {
     type Deferred<T: 'a> = DeferredComputation<'a, Result<T, E>>;
     type Error = E;
 
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<T>
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, f: F) -> Self::Computation<T>
     where
         F: FnOnce(E) -> Result<T, E> + 'a,
     {
-        computation.or_else(f)
+        self.run(body).or_else(f)
     }
 
     fn bind<T: 'a, U: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<U>

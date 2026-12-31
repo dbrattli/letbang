@@ -107,11 +107,11 @@ impl<'a, E: 'a> Builder<'a> for ValidationBuilder<E> {
         self.sequential().run(deferred)
     }
 
-    fn try_with<T: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<T>
+    fn try_with<T: 'a, F>(self, body: Self::Deferred<T>, f: F) -> Self::Computation<T>
     where
         F: FnOnce(Vec<E>) -> Self::Computation<T> + 'a,
     {
-        self.sequential().try_with(computation, f)
+        self.sequential().try_with(body, f)
     }
 
     fn for_<I, F>(self, iterable: I, f: F) -> Self::Computation<()>

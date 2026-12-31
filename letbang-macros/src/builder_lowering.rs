@@ -74,7 +74,7 @@ fn lower_try_with(
     let error = format_ident!("__ce_error", span = Span::mixed_site());
 
     quote! {
-        #builder.try_with(#protected,
+        #builder.try_with(#builder.delay(move || #protected),
             move |#error| {
                 let #pattern = #error;
                 #handler

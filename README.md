@@ -195,8 +195,9 @@ assert_eq!(recovered, Ok(7));
 - **Captures:** `builder!` and `async_result!` take ownership of the variables
   they use. Pass a reference to keep using a variable afterwards.
 - **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
-  cannot borrow a value from an earlier step, and a variable used inside a loop
-  cannot be used again after it, unless it is `Copy` or a reference.
+  cannot borrow a value from an earlier step. A variable used inside a loop cannot
+  be used again after it, nor one used in a `try!` body in its handler, unless it
+  is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
   checked.
 - **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not
