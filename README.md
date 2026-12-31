@@ -129,7 +129,7 @@ A builder is a type with a method for each form that its blocks use. The
 repository has complete examples:
 
 - [`parser_builder`][parser-example] parses text, by implementing the `Builder`
-  trait.
+  trait, and uses `yield` for alternatives.
 - [`seq_builder`][seq-example] produces lazy sequences with `yield`, using inherent
   methods.
 - [`state_builder`][state-example] threads state through the steps, by implementing
@@ -222,16 +222,27 @@ assert_eq!(recovered, Ok(7));
   them reaches the compiler's recursion limit. Split it, or raise the limit with
   `#![recursion_limit = "256"]` at the top of your crate.
 - **F# features:** `use!`, `try`/`finally`, and custom operations are not
-  implemented.
+  implemented. `while!` takes an ordinary `bool`, not a computation of one. The
+  design notes list the [differences for builders][fsharp-differences].
 
 ## More
 
 - [Design notes][design]: how the macros expand, and how to write a builder.
 - To run all checks when contributing: `just ci`.
 
+## Credits
+
+`letbang` is inspired by [computation expressions][fsharp-ce] in F#, which are
+the source of most of its syntax and of the builder model behind `builder!`. The
+paper [The F# Computation Expression Zoo][ce-zoo] by Tomas Petricek and Don Syme
+relates them to abstractions such as monoids, monads, and applicative functors.
+
 Licensed under the MIT license.
 
+[fsharp-ce]: https://learn.microsoft.com/en-us/dotnet/fsharp/language-reference/computation-expressions
+[ce-zoo]: https://tomasp.net/academic/papers/computation-zoo/computation-zoo.pdf
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
+[fsharp-differences]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#differences-from-f
 [own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder
 [parser-example]: https://github.com/dbrattli/letbang/blob/main/examples/parser_builder.rs
 [seq-example]: https://github.com/dbrattli/letbang/blob/main/examples/seq_builder.rs
