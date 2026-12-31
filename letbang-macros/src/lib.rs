@@ -3,6 +3,7 @@ use syn::parse_macro_input;
 
 mod binding_group;
 mod builder_lowering;
+mod choice;
 mod control_flow;
 mod crate_path;
 mod direct_lowering;

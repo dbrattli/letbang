@@ -9,8 +9,9 @@ use syn::spanned::Spanned;
 use syn::{Expr, Pat};
 
 use crate::binding_group::{declare, merge_group, BindingGroup};
+use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
-use crate::syntax::{AndBinding, Binding, Branch, CeBody, Statement};
+use crate::syntax::{AndBinding, Arm, Binding, Branch, CeBody, Statement};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
@@ -213,12 +214,20 @@ fn lower_if(
     otherwise: Option<&[Statement]>,
     kind: DirectKind,
 ) -> TokenStream2 {
-    let conditions = branches.iter().map(|branch| &branch.condition);
     let bodies = branches
         .iter()
-        .map(|branch| lower_statements(&branch.body, kind));
+        .map(|branch| lower_statements(&branch.body, kind))
+        .collect();
     let otherwise = lower_statements(otherwise.unwrap_or_default(), kind);
-    quote! { #(if #conditions { #bodies } else)* { #otherwise } }
+    choose_branch(branches, bodies, otherwise)
+}
+
+fn lower_match(scrutinee: &Expr, arms: &[Arm], kind: DirectKind) -> TokenStream2 {
+    let bodies = arms
+        .iter()
+        .map(|arm| lower_statements(&arm.body, kind))
+        .collect();
+    choose_arm(scrutinee, arms, bodies)
 }
 
 fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
@@ -246,6 +255,9 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             otherwise,
             ..
         } => lower_if(branches, otherwise.as_deref(), kind),
+        Statement::Match {
+            scrutinee, arms, ..
+        } => lower_match(scrutinee, arms, kind),
         Statement::TryWith {
             body,
             pattern,

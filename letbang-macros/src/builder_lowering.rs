@@ -1,12 +1,13 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::spanned::Spanned;
-use syn::{Expr, Pat, Token};
+use syn::{Expr, Pat};
 
 use crate::binding_group::{declare, merge_group, BindingGroup};
+use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::flow::{always_returns, contains_yield, may_return};
-use crate::syntax::{Branch, BuilderInput, Statement};
+use crate::syntax::{BuilderInput, Statement};
 
 /// What the statements of a block produce between them.
 #[derive(Clone, Copy)]
@@ -18,8 +19,8 @@ enum BlockKind {
 }
 
 const PARTIAL_RETURN: &str =
-    "in `builder!`, each branch of an `if` must either always `return` or \
-never do so, but a branch here contains an `if` that only sometimes returns";
+    "in `builder!`, each branch of an `if` or `match` must either always `return` or \
+never do so, but one here only sometimes returns";
 
 struct BuilderContext {
     builder: Ident,
@@ -88,44 +89,55 @@ fn lower_while(condition: &Expr, body: &[Statement], context: &BuilderContext) -
     quote! { #builder.while_(move || #condition, move || { #body }) }
 }
 
-/// Lowers an `if` with the statements that follow it.
-///
-/// If no branch returns, they are ordinary computations that the rest of the block
-/// follows. Otherwise the rest runs only after the branches that do not return.
-fn lower_if(
-    keyword: Token![if],
-    branches: &[Branch],
-    otherwise: &[Statement],
+/// The bodies of an `if` or `match`, lowered with the statements that follow it.
+enum Bodies {
+    /// Unit computations, or parts of a sequence, that the rest must still follow.
+    Unfinished(Vec<TokenStream2>),
+    /// Whole computations, which include the rest where they do not return.
+    Finished(Vec<TokenStream2>),
+}
+
+fn lower_bodies(
+    keyword: Span,
+    bodies: &[&[Statement]],
     remaining: &[Statement],
     context: &BuilderContext,
-) -> TokenStream2 {
-    let bodies = || {
-        let bodies = branches.iter().map(|branch| branch.body.as_slice());
-        bodies.chain([otherwise])
-    };
-    if bodies().any(|body| may_return(body) && !always_returns(body)) {
-        return syn::Error::new(keyword.span, PARTIAL_RETURN).to_compile_error();
+) -> syn::Result<Bodies> {
+    if bodies
+        .iter()
+        .any(|body| may_return(body) && !always_returns(body))
+    {
+        return Err(syn::Error::new(keyword, PARTIAL_RETURN));
+    }
+    if !bodies.iter().any(|body| always_returns(body)) {
+        let lowered = bodies.iter().map(|body| lower_builder(body, context));
+        return Ok(Bodies::Unfinished(lowered.collect()));
     }
 
-    let returns = bodies().any(always_returns);
-    let lower_body = |body: &[Statement]| {
-        if !returns || always_returns(body) {
+    let lowered = bodies.iter().map(|body| {
+        if always_returns(body) {
             lower_builder(body, context)
         } else if body.is_empty() {
             lower_builder(remaining, context)
         } else {
             context.then(lower_builder(body, context), remaining)
         }
-    };
-    let conditions = branches.iter().map(|branch| &branch.condition);
-    let bodies = branches.iter().map(|branch| lower_body(&branch.body));
-    let otherwise = lower_body(otherwise);
-    let chosen = quote! { #(if #conditions { #bodies } else)* { #otherwise } };
+    });
+    Ok(Bodies::Finished(lowered.collect()))
+}
 
-    if returns {
-        chosen
-    } else {
-        context.then(chosen, remaining)
+/// Lowers an `if` or `match`, which `choose` generates, and the statements after it.
+fn lower_choice(
+    keyword: Span,
+    bodies: &[&[Statement]],
+    remaining: &[Statement],
+    context: &BuilderContext,
+    choose: impl FnOnce(Vec<TokenStream2>) -> TokenStream2,
+) -> TokenStream2 {
+    match lower_bodies(keyword, bodies, remaining, context) {
+        Ok(Bodies::Unfinished(bodies)) => context.then(choose(bodies), remaining),
+        Ok(Bodies::Finished(bodies)) => choose(bodies),
+        Err(error) => error.to_compile_error(),
     }
 }
 
@@ -196,13 +208,24 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
             keyword,
             branches,
             otherwise,
-        } => lower_if(
-            *keyword,
-            branches,
-            otherwise.as_deref().unwrap_or_default(),
-            remaining,
-            context,
-        ),
+        } => {
+            let mut bodies: Vec<_> = branches.iter().map(|branch| &branch.body[..]).collect();
+            bodies.push(otherwise.as_deref().unwrap_or_default());
+            lower_choice(keyword.span, &bodies, remaining, context, |mut bodies| {
+                let otherwise = bodies.pop().unwrap_or_default();
+                choose_branch(branches, bodies, otherwise)
+            })
+        }
+        Statement::Match {
+            keyword,
+            scrutinee,
+            arms,
+        } => {
+            let bodies: Vec<_> = arms.iter().map(|arm| &arm.body[..]).collect();
+            lower_choice(keyword.span, &bodies, remaining, context, |bodies| {
+                choose_arm(scrutinee, arms, bodies)
+            })
+        }
         Statement::TryWith {
             body,
             pattern,

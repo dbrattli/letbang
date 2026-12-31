@@ -1,4 +1,4 @@
-error: expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `try!`, `yield`, `yield!`, `return`, or `return!`
+error: expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, `try!`, `yield`, `yield!`, `return`, or `return!`
  --> tests/errors/unknown_statement.rs:5:9
   |
 5 |         println!("hello");

@@ -6,8 +6,8 @@ use crate::flow::{always_returns, contains_yield};
 
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
-const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `try!`, \
-`yield`, `yield!`, `return`, or `return!`";
+const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, \
+`try!`, `yield`, `yield!`, `return`, or `return!`";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatementKind {
@@ -16,6 +16,7 @@ enum StatementKind {
     While,
     For,
     If,
+    Match,
     Try,
     Return,
     Yield,
@@ -42,6 +43,13 @@ pub(crate) struct Branch {
     pub(crate) body: Vec<Statement>,
 }
 
+/// A `match` arm, with the statements to run when its pattern matches.
+pub(crate) struct Arm {
+    pub(crate) pattern: Pat,
+    pub(crate) guard: Option<Expr>,
+    pub(crate) body: Vec<Statement>,
+}
+
 pub(crate) enum Statement {
     Let(Binding),
     Bind {
@@ -64,6 +72,11 @@ pub(crate) enum Statement {
         keyword: Token![if],
         branches: Vec<Branch>,
         otherwise: Option<Vec<Statement>>,
+    },
+    Match {
+        keyword: Token![match],
+        scrutinee: Expr,
+        arms: Vec<Arm>,
     },
     TryWith {
         body: Vec<Statement>,
@@ -101,6 +114,7 @@ fn statement_kind(input: ParseStream<'_>) -> StatementKind {
         "while" => StatementKind::While,
         "for" => StatementKind::For,
         "if" => StatementKind::If,
+        "match" => StatementKind::Match,
         "try" => StatementKind::Try,
         "return" => StatementKind::Return,
         "yield" => StatementKind::Yield,
@@ -298,6 +312,47 @@ fn parse_if(input: ParseStream<'_>, place: Place) -> syn::Result<Statement> {
     })
 }
 
+fn parse_guard(input: ParseStream<'_>) -> syn::Result<Option<Expr>> {
+    match input.parse::<Option<Token![if]>>()? {
+        Some(_) => parse_embedded(input).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn parse_arm(input: ParseStream<'_>, place: Place) -> syn::Result<Arm> {
+    let pattern = input.call(Pat::parse_multi_with_leading_vert)?;
+    let guard = parse_guard(input)?;
+    input.parse::<Token![=>]>()?;
+    if !input.peek(syn::token::Brace) {
+        return Err(input.error("the steps of a `match` arm must be in braces"));
+    }
+    let body = parse_braced(input, place)?;
+    input.parse::<Option<Token![,]>>()?;
+    Ok(Arm {
+        pattern,
+        guard,
+        body,
+    })
+}
+
+fn parse_match(input: ParseStream<'_>, place: Place) -> syn::Result<Statement> {
+    let keyword = input.parse::<Token![match]>()?;
+    let scrutinee = parse_embedded_before_brace(input)?;
+    let content;
+    braced!(content in input);
+    let mut arms = Vec::new();
+
+    while !content.is_empty() {
+        arms.push(parse_arm(&content, place)?);
+    }
+
+    Ok(Statement::Match {
+        keyword,
+        scrutinee,
+        arms,
+    })
+}
+
 fn parse_while(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![while]>()?;
     input.parse::<Token![!]>()?;
@@ -328,6 +383,7 @@ fn parse_statement(input: ParseStream<'_>, place: Place) -> syn::Result<Statemen
         StatementKind::While if input.peek2(Token![!]) => parse_while(input),
         StatementKind::For if input.peek2(Token![!]) => parse_for(input),
         StatementKind::If => parse_if(input, place),
+        StatementKind::Match => parse_match(input, place),
         StatementKind::Yield => parse_yield(input),
         StatementKind::And => Err(input.error(MISPLACED_AND)),
         StatementKind::Return | StatementKind::Try if place == Place::Loop => {
@@ -347,7 +403,7 @@ impl Parse for CeBody {
         if !always_returns(&statements) && !contains_yield(&statements) {
             return Err(input.error(
                 "expected a final `return ...;`, `return! ...;`, or `try!` form, \
-                or an `if` and `else` that all end in one",
+                or an `if` and `else`, or a `match`, whose branches all end in one",
             ));
         }
 
@@ -416,6 +472,8 @@ mod tests {
             "do! x?; return 1;",
             "while! x? { do! y; } return 1;",
             "if x? { do! y; } return 1;",
+            "match x? { y => { do! y; } } return 1;",
+            "match x { y if y? => { do! y; } } return 1;",
             "for! i in x? { do! y; } return 1;",
             "yield x?;",
             "yield! x?;",
@@ -450,6 +508,7 @@ mod tests {
             "if x { return 1; } return 2;",
             "if let Some(y) = x { do! y; } return 2;",
             "if x { yield 1; }",
+            "match x { 1 | 2 => { return 1; } y if y > 3 => { return y; }, _ => { return! z; } }",
         ] {
             assert!(syn::parse_str::<CeBody>(source).is_ok(), "{source}");
         }
@@ -457,6 +516,7 @@ mod tests {
             "if x { return 1; }",
             "if x { return 1; } else if y { return 2; }",
             "if x { return 1; } else { do! y; }",
+            "match x { 1 => { return 1; } _ => {} }",
         ] {
             assert!(parse_error(source).contains("expected a final"), "{source}");
         }

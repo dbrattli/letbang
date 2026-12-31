@@ -183,6 +183,27 @@ mod tests {
     }
 
     #[test]
+    fn match_arms_can_yield() {
+        let items = seq! {
+            for! step in [Some("a"), None, Some("b")] {
+                match step {
+                    Some(step) => {
+                        yield step;
+                        yield "then";
+                    }
+                    None => {}
+                }
+            }
+            yield "done";
+        };
+
+        assert_eq!(
+            items.collect::<Vec<_>>(),
+            ["a", "then", "b", "then", "done"]
+        );
+    }
+
+    #[test]
     fn code_runs_only_when_an_item_is_requested() {
         let log = RefCell::new(Vec::new());
         let log = &log;

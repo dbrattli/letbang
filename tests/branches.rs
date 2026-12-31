@@ -1,4 +1,4 @@
-//! `if` with steps in its branches, in both lowering strategies.
+//! `if` and `match` with steps in their branches, in both lowering strategies.
 
 use std::cell::RefCell;
 use std::future::ready;
@@ -210,4 +210,155 @@ fn every_direct_macro_supports_branches() {
     };
     assert_eq!(block_on(computation(Some(1))), Ok(1));
     assert_eq!(block_on(computation(None)), Ok(2));
+}
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Point,
+    Square(i32),
+    Rectangle { width: i32, height: i32 },
+}
+
+#[test]
+fn a_block_can_end_in_a_match() {
+    let direct = |shape: Shape| {
+        result! {
+            match shape {
+                Shape::Point => { return 0; }
+                Shape::Square(side) | Shape::Rectangle { width: side, height: 1 } => {
+                    let! side = positive(side);
+                    return side * side;
+                }
+                Shape::Rectangle { width, height } if width == height => {
+                    return! positive(-1);
+                },
+                Shape::Rectangle { width, height } => {
+                    let! width = positive(width);
+                    let! height = positive(height);
+                    return width * height;
+                }
+            }
+        }
+    };
+    let built = |shape: Shape| {
+        builder! {
+            ResultBuilder::<String>::new();
+            match shape {
+                Shape::Point => { return 0; }
+                Shape::Square(side) | Shape::Rectangle { width: side, height: 1 } => {
+                    let! side = positive(side);
+                    return side * side;
+                }
+                Shape::Rectangle { width, height } if width == height => {
+                    return! positive(-1);
+                },
+                Shape::Rectangle { width, height } => {
+                    let! width = positive(width);
+                    let! height = positive(height);
+                    return width * height;
+                }
+            }
+        }
+    };
+    let rectangle = |width, height| Shape::Rectangle { width, height };
+
+    for (shape, expected) in [
+        (Shape::Point, Ok(0)),
+        (Shape::Square(3), Ok(9)),
+        (Shape::Square(-3), Err("-3 is not positive".to_owned())),
+        (rectangle(4, 1), Ok(16)),
+        (rectangle(2, 2), Err("-1 is not positive".to_owned())),
+        (rectangle(2, 3), Ok(6)),
+    ] {
+        assert_eq!(direct(shape), expected);
+        assert_eq!(built(shape), expected);
+    }
+}
+
+#[test]
+fn the_rest_follows_the_arms_that_do_not_return() {
+    let direct = |value: Option<i32>| {
+        result! {
+            let total = 1;
+            match value {
+                None => { return 0; }
+                Some(0) => {}
+                Some(value) => {
+                    let! total = positive(value);
+                    do! positive(total);
+                }
+            }
+            return total;
+        }
+    };
+    let built = |value: Option<i32>| {
+        builder! {
+            ResultBuilder::<String>::new();
+            let total = 1;
+            match value {
+                None => { return 0; }
+                Some(0) => {}
+                Some(value) => {
+                    let! total = positive(value);
+                    do! positive(total);
+                }
+            }
+            return total;
+        }
+    };
+
+    for (value, expected) in [
+        (None, Ok(0)),
+        (Some(0), Ok(1)),
+        (Some(5), Ok(1)),
+        (Some(-5), Err("-5 is not positive".to_owned())),
+    ] {
+        assert_eq!(direct(value), expected);
+        assert_eq!(built(value), expected);
+    }
+}
+
+#[test]
+fn loops_can_contain_a_match() {
+    let built = builder! {
+        ResultBuilder::<String>::new();
+        for! value in [Some(1), None, Some(-1), Some(2)] {
+            match value {
+                Some(value) => { do! positive(value); }
+                None => {}
+            }
+        }
+        return ();
+    };
+
+    assert_eq!(built, Err("-1 is not positive".to_owned()));
+}
+
+#[test]
+fn async_and_validation_blocks_support_match() {
+    let computation = |source: Result<i32, &'static str>| {
+        async_result! {
+            match source {
+                Ok(value) => { return! ready(positive(value)); }
+                Err(name) => {
+                    let! length = ready(positive(name.len() as i32));
+                    return length;
+                }
+            }
+        }
+    };
+    assert_eq!(block_on(computation(Ok(4))), Ok(4));
+    assert_eq!(block_on(computation(Err("ada"))), Ok(3));
+
+    let validated = validation! {
+        match Some((0, -1)) {
+            Some((a, b)) => {
+                let! _a = positive(a);
+                and! _b = positive(b);
+            }
+            None => {}
+        }
+        return ();
+    };
+    assert_eq!(validated.unwrap_err().len(), 2);
 }

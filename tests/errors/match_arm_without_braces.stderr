@@ -1,0 +1,5 @@
+error: the steps of a `match` arm must be in braces
+ --> tests/errors/match_arm_without_braces.rs:7:21
+  |
+7 |             None => return 0,
+  |                     ^^^^^^

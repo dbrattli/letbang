@@ -60,7 +60,7 @@ scope of their own.
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
 | `try!` | `try_with(delay(protected), handler)` |
-| `if` | an ordinary `if`, then `bind` |
+| `if`, `match` | an ordinary `if` or `match`, then `bind` |
 | `yield` | `yield_(value)` |
 | `yield!` | `yield_from(items)` |
 | the whole block | `run(delay(body))` |
@@ -71,7 +71,7 @@ the start of the continuation. Loop bodies end in `return_(())`.
 
 ### Conditions
 
-The branches of an `if` are computations of `()`, like loop bodies, and the rest of
+The branches of an `if` or `match` are computations of `()`, like loop bodies, and the rest of
 the block follows with `bind`. If some branches `return`, that would give them the
 wrong type. The rest then goes into the branches that do not:
 
@@ -90,7 +90,7 @@ If several branches do not `return`, each gets a copy of the rest.
 A block that contains `yield` or `yield!`, also inside a loop or `try!`, produces a
 sequence and not a single value. That changes how its parts are joined:
 
-- A `yield`, `yield!`, loop, or `if` is followed by `combine(first, delay(rest))`, where
+- A `yield`, `yield!`, loop, `if`, or `match` is followed by `combine(first, delay(rest))`, where
   other blocks use `bind`. The delay means that the rest starts only when the
   consumer has taken everything from the first part.
 - Loop bodies, branches, and blocks that do not end in one of those, end in `zero()` and not in
@@ -199,6 +199,5 @@ For builders that implement the traits, see [`parser_builder`][parser],
 
 ## Open questions
 
-- `match` with steps in its arms.
 - `use!`, `try`/`finally`, and custom operations.
 - `break`, `continue`, and early `return` in `for!` and `while!`.

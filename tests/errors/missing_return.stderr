@@ -1,4 +1,4 @@
-error: unexpected end of input, expected a final `return ...;`, `return! ...;`, or `try!` form, or an `if` and `else` that all end in one
+error: unexpected end of input, expected a final `return ...;`, `return! ...;`, or `try!` form, or an `if` and `else`, or a `match`, whose branches all end in one
  --> tests/errors/missing_return.rs:4:13
   |
 4 |       let _ = option! {

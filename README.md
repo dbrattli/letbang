@@ -151,6 +151,7 @@ smaller builder without the traits.
 | `for! pattern in items { ... }` | Repeat the body for each item |
 | `while! condition { ... }` | Repeat the body while a `bool` expression is true |
 | `if condition { ... } else { ... }` | Choose which steps to run; `else if` and `if let` work too |
+| `match value { pattern => { ... } }` | Choose by pattern; each arm needs braces |
 | `yield value;` | Produce an item, in builders for sequences |
 | `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
@@ -158,7 +159,7 @@ smaller builder without the traits.
 | `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
 
 A block ends with `return`, `return!`, or `try!`, and so do both parts of a
-`try!`. A block that uses `yield` can end anywhere. An `if` can also `return` early,
+`try!`. A block that uses `yield` can end anywhere. An `if` or `match` can also `return` early,
 but not from inside a loop: loop bodies can contain everything except `return`,
 `return!`, and `try!`.
 Bindings can have a type, as in `let! x: i32 = step;`.
@@ -209,8 +210,7 @@ assert_eq!(recovered, Ok(7));
   is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
   checked.
-- **`match`:** there is no `match` statement with steps in its arms. Use `if let`.
-- **Partial returns in `builder!`:** a branch of an `if` must either always `return`
+- **Partial returns in `builder!`:** a branch of an `if` or `match` must either always `return`
   or never do so.
 - **F# features:** `use!`, `try`/`finally`, and custom operations are not
   implemented.
