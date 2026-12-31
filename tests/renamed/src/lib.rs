@@ -37,6 +37,7 @@ mod tests {
 
     #[test]
     fn the_other_blocks_work() {
+        let items = ce::seq! { yield 1; yield! [2, 3]; };
         let result = ce::result! { do! positive(1).map(drop); return 1; };
         let option = ce::option! { do! Some(()); return 2; };
         let built = ce::builder! { ce::OptionBuilder; do! Some(()); return 3; };
@@ -46,6 +47,7 @@ mod tests {
             return a + b;
         };
 
+        assert_eq!(items.collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(result, Ok(1));
         assert_eq!(option, Some(2));
         assert_eq!(built, Some(3));

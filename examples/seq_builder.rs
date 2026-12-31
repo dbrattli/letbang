@@ -1,5 +1,8 @@
 //! Writing a builder: lazy sequences with `yield`, using inherent methods.
 //!
+//! For sequences in your own code, use `letbang::seq!` instead, whose blocks can
+//! borrow their own values. This shows how a builder supports `yield`.
+//!
 //! The `Builder` trait does not fit sequences, because its loops do not produce
 //! items. `builder!` only needs the methods for the forms that a block uses, so
 //! this builder simply defines those.

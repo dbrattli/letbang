@@ -45,7 +45,8 @@ It needs Rust 1.85 or later.
 
 ## Blocks
 
-Five macros need no builder. They expand to ordinary statements:
+Six macros need no builder. Five of them handle failures, and expand to ordinary
+statements:
 
 | Macro | Each step is a | Behavior | `and!` |
 |---|---|---|---|
@@ -54,6 +55,8 @@ Five macros need no builder. They expand to ordinary statements:
 | `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
 | `result!` | `Result<T, E>` | Stops at the first `Err` | No |
 | `option!` | `Option<T>` | Stops at the first `None` | No |
+
+The sixth, [`seq!`](#sequences), produces a lazy sequence of items.
 
 `builder!` is for [writing your own](#your-own) kind of block. It starts with a
 builder, followed by the steps, and has a few more [limitations](#limitations).
@@ -199,6 +202,36 @@ assert_eq!(
 
 In both, a step that is not asynchronous can be wrapped in `std::future::ready`.
 
+### Sequences
+
+`seq!` writes an iterator as a block that yields its items. It runs only as far as
+items are requested, so a sequence can be infinite:
+
+```rust
+use letbang::seq;
+
+fn collatz(start: u64) -> impl Iterator<Item = u64> {
+    seq! {
+        let mut n = start;
+        while! n != 1 {
+            yield n;
+            n = if n % 2 == 0 { n / 2 } else { 3 * n + 1 };
+        }
+        yield 1;
+    }
+}
+
+assert_eq!(collatz(6).collect::<Vec<_>>(), [6, 3, 10, 5, 16, 8, 4, 2, 1]);
+```
+
+`yield!` produces every item of another iterator. A function that calls itself this
+way must return a `Box<dyn Iterator<Item = T>>`. There are no steps to run, so
+`let!`, `do!`, `return`, and `try!` are not available. A sequence is `Send` when
+everything it holds is.
+
+Pausing takes some nanoseconds for each item, so prefer a plain iterator chain where
+the work for each item is tiny and speed matters.
+
 ### Your own
 
 A builder is a type with a method for each form that its blocks use. The
@@ -230,7 +263,7 @@ smaller builder without the traits.
 | `match value { pattern => { ... } }` | Choose by pattern; each arm needs braces |
 | `match! step { pattern => { ... } }` | Run a step and choose by its value |
 | `expression;` | Run ordinary code whose value is `()`, such as `println!("...")` |
-| `yield value;` | Produce an item, in builders for sequences |
+| `yield value;` | Produce an item, in `seq!` and builders for sequences |
 | `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
 | `return! step;` | Finish with a step's own result |
@@ -283,8 +316,8 @@ assert_eq!(recovered, Ok(7));
 - **Negation:** a macro cannot see spaces, so `match !x`, `return !x`, and
   `yield !x` mean `match! x`, `return! x`, and `yield! x`. Write `match (!x)`.
 - **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
-- **Captures:** `builder!`, `async_result!`, and `async_validation!` take ownership of
-  the variables they use. Pass a reference to keep using a variable afterwards.
+- **Captures:** `builder!`, `seq!`, `async_result!`, and `async_validation!` take
+  ownership of the variables they use. Pass a reference to keep using a variable afterwards.
   Changing a captured number in a `builder!` loop only changes a copy; use a `Cell`.
 - **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
   cannot borrow a value from an earlier step. A variable used inside a loop cannot

@@ -14,6 +14,7 @@ mod control_flow;
 mod crate_path;
 mod direct_lowering;
 mod flow;
+mod sequence_lowering;
 mod syntax;
 mod unit_step;
 mod validation_group;
@@ -147,6 +148,34 @@ pub fn async_result(input: TokenStream) -> TokenStream {
 pub fn async_validation(input: TokenStream) -> TokenStream {
     let body = parse_macro_input!(input as syntax::CeBody);
     direct_lowering::expand_direct(body, direct_lowering::DirectKind::AsyncValidation).into()
+}
+
+/// Produces a lazy sequence of the items that the block yields.
+///
+/// The block is an iterator, and runs only as far as its items are requested. It
+/// supports `yield`, `yield!`, `for!`, `while!`, `if`, `match`, `let`, and ordinary
+/// statements, but no steps. It takes ownership of the variables it uses, like a
+/// `move` closure, and is `Send` when everything it holds is.
+///
+/// ```
+/// use letbang::seq;
+///
+/// let countdown = seq! {
+///     for! n in (1..=3).rev() {
+///         yield n.to_string();
+///     }
+///     yield "go!".to_owned();
+/// };
+///
+/// assert_eq!(countdown.collect::<Vec<_>>(), ["3", "2", "1", "go!"]);
+/// ```
+///
+/// A function that calls itself with `yield!` must return a
+/// `Box<dyn Iterator<Item = T>>`, since the type would otherwise contain itself.
+#[proc_macro]
+pub fn seq(input: TokenStream) -> TokenStream {
+    let body = parse_macro_input!(input with syntax::parse_sequence);
+    sequence_lowering::expand_sequence(&body).into()
 }
 
 /// Runs steps with a builder, which decides what happens between them.

@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use pin_project_lite::pin_project;
 
-use crate::side::{take_both, Side};
+use super::side::{take_both, Side};
 
 /// Takes the error of a side that has failed.
 fn take_error<T, E>(output: &mut Option<Result<T, E>>) -> Option<E> {

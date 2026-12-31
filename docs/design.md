@@ -3,10 +3,10 @@
 How the macros expand, and how to write your own builder. For usage, see the
 [README](../README.md).
 
-## Two lowering strategies
+## Lowering strategies
 
 `letbang-macros` parses a block into a small syntax tree, then generates code in
-one of two ways.
+one of three ways.
 
 **Direct lowering** is used by `result!`, `option!`, `validation!`, `async_result!`,
 and `async_validation!`. Each binding becomes a `let` whose `match` returns early on an
@@ -45,7 +45,21 @@ often, the rest runs. The price is that values move into them, so lazy steps
 cannot borrow from earlier ones. Prefer direct lowering for anything that only
 exits early.
 
-In both strategies, `?`, `return`, `break`, `continue`, and `.await` could act on
+**Sequence lowering** is used by `seq!`. The block becomes an `async` block, since that
+is the only stable way to write Rust code that pauses and resumes. Each `yield` leaves
+its item in a slot and pauses, and the iterator polls the block to get the next one:
+
+```text
+for! n in 1..3 {          for n in 1..3 {
+    yield n * 10;             let item = n * 10;
+}                             slot.put(item).await;
+                          }
+```
+
+No executor is involved. As in direct lowering, the statements share one scope, so they
+can borrow earlier values. Each sequence allocates twice, however many items it has.
+
+In every strategy, `?`, `return`, `break`, `continue`, and `.await` could act on
 a scope the user never wrote. The macros reject them unless they stay within a
 scope of their own.
 

@@ -1,0 +1,23 @@
+error: `seq!` has no steps to run, only items to `yield`; use `let` for an ordinary value, or `for!` to go through another sequence
+ --> tests/errors/seq_unsupported.rs:5:18
+  |
+5 |         let! a = Some(1);
+  |                  ^^^^
+
+error: `seq!` has no steps to run, only items to `yield`; use `let` for an ordinary value, or `for!` to go through another sequence
+ --> tests/errors/seq_unsupported.rs:9:13
+  |
+9 |         do! Some(());
+  |             ^^^^
+
+error: `seq!` has no steps to run, only items to `yield`; use `let` for an ordinary value, or `for!` to go through another sequence
+  --> tests/errors/seq_unsupported.rs:13:16
+   |
+13 |         match! Some(1) {
+   |                ^^^^
+
+error: `seq!` produces items with `yield`, and has no `return`, `return!`, or `try!`
+  --> tests/errors/seq_unsupported.rs:19:16
+   |
+19 |         return 2;
+   |                ^

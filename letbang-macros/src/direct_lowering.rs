@@ -20,7 +20,7 @@ the first failure; use `validation!` to accumulate errors, or `async_result!` to
 concurrently";
 
 const UNSUPPORTED_YIELD: &str =
-    "`yield` is only supported by `builder!`, with a builder for sequences";
+    "`yield` is only supported by `seq!`, and by `builder!` with a builder for sequences";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DirectKind {

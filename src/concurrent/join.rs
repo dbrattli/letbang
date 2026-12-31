@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use pin_project_lite::pin_project;
 
-use crate::side::{take_both, Side};
+use super::side::{take_both, Side};
 
 pin_project! {
     /// The future returned by `join`.

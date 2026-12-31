@@ -459,6 +459,11 @@ impl Parse for CeBody {
     }
 }
 
+/// Parses the body of a `seq!` block, which needs no final `return`.
+pub(crate) fn parse_sequence(input: ParseStream<'_>) -> syn::Result<Vec<Statement>> {
+    parse_statements(input, Place::Block)
+}
+
 pub(crate) struct BuilderInput {
     pub(crate) builder: Expr,
     pub(crate) body: CeBody,
