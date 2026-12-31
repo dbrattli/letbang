@@ -3,14 +3,12 @@
 mod builder;
 mod merge;
 mod option;
-mod parser;
 mod result;
 mod validation;
 
 pub use builder::{Builder, DeferredComputation, MergeBuilder};
 pub use letbang_macros::{async_result, builder, option, result, validation};
 pub use option::OptionBuilder;
-pub use parser::{ParseError, ParseResult, Parser, ParserBuilder};
 pub use result::ResultBuilder;
 pub use validation::{IntoErrors, Validation};
 

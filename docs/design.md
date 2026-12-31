@@ -66,9 +66,9 @@ Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
 the start of the continuation. Loop bodies end in `return_(())`.
 
-`run(delay(body))` lets a builder decide when the block starts. The provided
-builders run the body straight away. For `Parser`, that only constructs a
-computation, which does its work when it is run.
+`run(delay(body))` lets a builder decide when the block starts. `ResultBuilder` and
+`OptionBuilder` run the body straight away. So do the state and parser examples, but
+there that only constructs a computation, which does its work when it is run.
 
 ## Traits or inherent methods
 
@@ -141,9 +141,10 @@ assert_eq!(log, ["doubled 1", "doubled 2"]);
 - **Continuations run once**, so `bind` can take `FnOnce`. Loop bodies run
   repeatedly, so `for_` and `while_` need `FnMut`.
 
-For builders that implement the traits, see [`state_builder`][state] and
-[`validation_builder`][validation] in the examples.
+For builders that implement the traits, see [`parser_builder`][parser],
+[`state_builder`][state], and [`validation_builder`][validation] in the examples.
 
+[parser]: ../examples/parser_builder.rs
 [state]: ../examples/state_builder.rs
 [validation]: ../examples/validation_builder.rs
 

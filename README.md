@@ -2,8 +2,8 @@
 
 `letbang` brings the idea behind F# computation expressions to Rust. You write
 steps in order with `let!`, and the kind of block decides what happens between
-them: collect every error, run steps concurrently, parse input, or whatever your
-own builder does.
+them: collect every error, run steps concurrently, or whatever your own builder
+does.
 
 It is most useful where `?` falls short. `?` stops at the first error, but a
 form should report all of them:
@@ -52,11 +52,10 @@ Four macros need no builder. They expand to ordinary statements:
 | `result!` | `Result<T, E>` | Stops at the first `Err` | No |
 | `option!` | `Option<T>` | Stops at the first `None` | No |
 
-`builder!` starts with a builder, followed by the steps, so you can
-[write your own](#your-own) kind of block. It has a few more
-[limitations](#limitations). The library includes `ParserBuilder`, for
-[parsers](#parsers), and `ResultBuilder` and `OptionBuilder`, which match `result!`
-and `option!` for code that is generic over builders.
+`builder!` is for [writing your own](#your-own) kind of block. It starts with a
+builder, followed by the steps, and has a few more [limitations](#limitations).
+The library includes only `ResultBuilder` and `OptionBuilder`, which match
+`result!` and `option!`, for code that is generic over builders.
 
 ### Validation
 
@@ -124,37 +123,13 @@ Nothing runs until the future is awaited. Like `async move`, the block takes
 ownership of the variables it uses. Its future is `Send` when everything it holds
 across an `.await` is, so it works with `tokio::spawn`.
 
-### Parsers
-
-Each step takes the input and returns `(value, remaining_input)`:
-
-```rust
-use letbang::{builder, ParseError, Parser, ParserBuilder};
-
-fn token<'a>(expected: &'static str) -> Parser<'a, &'static str> {
-    Parser::new(move |input: &'a str| match input.strip_prefix(expected) {
-        Some(remaining) => Ok((expected, remaining)),
-        None => Err(ParseError::new(format!("expected {expected}"))),
-    })
-}
-
-let parser = builder! {
-    ParserBuilder::new();
-    let! first = token("a");
-    let! second = token("b");
-    return (first, second);
-};
-
-assert_eq!(parser.parse("ab!"), Ok((("a", "b"), "!")));
-```
-
-`Parser` values are lazy and can be run only once.
-
 ### Your own
 
 A builder is a type with a method for each form that its blocks use. The
 repository has complete examples:
 
+- [`parser_builder`][parser-example] parses text, by implementing the `Builder`
+  trait.
 - [`state_builder`][state-example] threads state through the steps, by implementing
   the `Builder` trait.
 - [`validation_builder`][validation-example] supports `and!`, by implementing
@@ -224,7 +199,6 @@ assert_eq!(recovered, Ok(7));
   cannot be used again after it, unless it is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
   checked.
-- **Parsers:** `ParseError` holds only a message, without a source position.
 - **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not
   implemented.
 
@@ -237,5 +211,6 @@ Licensed under the MIT license.
 
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
 [own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder
+[parser-example]: https://github.com/dbrattli/letbang/blob/main/examples/parser_builder.rs
 [state-example]: https://github.com/dbrattli/letbang/blob/main/examples/state_builder.rs
 [validation-example]: https://github.com/dbrattli/letbang/blob/main/examples/validation_builder.rs
