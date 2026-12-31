@@ -2,6 +2,7 @@ use proc_macro::TokenStream;
 use syn::parse_macro_input;
 
 mod builder_lowering;
+mod control_flow;
 mod direct_lowering;
 mod syntax;
 

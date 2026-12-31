@@ -1,6 +1,8 @@
 use syn::parse::{Parse, ParseStream};
 use syn::{braced, Expr, Ident, Pat, Token};
 
+use crate::control_flow::reject_escapes;
+
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,11 +84,25 @@ fn statement_kind(input: ParseStream<'_>) -> StatementKind {
     }
 }
 
+/// Parses an expression that lowering will place inside a generated closure.
+fn parse_embedded(input: ParseStream<'_>) -> syn::Result<Expr> {
+    let expression = input.parse::<Expr>()?;
+    reject_escapes(&expression)?;
+    Ok(expression)
+}
+
+/// Like `parse_embedded`, for expressions followed by a braced body.
+fn parse_embedded_before_brace(input: ParseStream<'_>) -> syn::Result<Expr> {
+    let expression = input.call(Expr::parse_without_eager_brace)?;
+    reject_escapes(&expression)?;
+    Ok(expression)
+}
+
 /// Parses the `pattern = computation;` shared by `let!` and `and!`.
 fn parse_binding(input: ParseStream<'_>) -> syn::Result<(Pat, Expr)> {
     let pattern = input.call(Pat::parse_single)?;
     input.parse::<Token![=]>()?;
-    let computation = input.parse::<Expr>()?;
+    let computation = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
     Ok((pattern, computation))
 }
@@ -126,7 +142,7 @@ fn parse_bind(input: ParseStream<'_>) -> syn::Result<Statement> {
 fn parse_do(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![do]>()?;
     input.parse::<Token![!]>()?;
-    let computation = input.parse::<Expr>()?;
+    let computation = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
     Ok(Statement::Do { computation })
 }
@@ -134,7 +150,7 @@ fn parse_do(input: ParseStream<'_>) -> syn::Result<Statement> {
 fn parse_return_computation(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![return]>()?;
     input.parse::<Token![!]>()?;
-    let computation = input.parse::<Expr>()?;
+    let computation = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
     ensure_final(input)?;
     Ok(Statement::ReturnComputation { computation })
@@ -142,7 +158,7 @@ fn parse_return_computation(input: ParseStream<'_>) -> syn::Result<Statement> {
 
 fn parse_return(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![return]>()?;
-    let value = input.parse::<Expr>()?;
+    let value = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
     ensure_final(input)?;
     Ok(Statement::Return { value })
@@ -193,7 +209,7 @@ fn parse_loop_body(input: ParseStream<'_>) -> syn::Result<Vec<Statement>> {
 fn parse_while(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![while]>()?;
     input.parse::<Token![!]>()?;
-    let condition = input.call(Expr::parse_without_eager_brace)?;
+    let condition = parse_embedded_before_brace(input)?;
     let body = parse_loop_body(input)?;
     Ok(Statement::While { condition, body })
 }
@@ -203,7 +219,7 @@ fn parse_for(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![!]>()?;
     let pattern = input.call(Pat::parse_single)?;
     input.parse::<Token![in]>()?;
-    let iterable = input.call(Expr::parse_without_eager_brace)?;
+    let iterable = parse_embedded_before_brace(input)?;
     let body = parse_loop_body(input)?;
     Ok(Statement::For {
         pattern,
@@ -313,5 +329,23 @@ mod tests {
             parse_error("for! i in xs { and! a = y; } return 1;"),
             MISPLACED_AND
         );
+    }
+
+    #[test]
+    fn escapes_are_rejected_in_every_expression_position() {
+        for source in [
+            "let! a = x?; return a;",
+            "let! a = x; and! b = y?; return a;",
+            "do! x?; return 1;",
+            "while! x? { do! y; } return 1;",
+            "for! i in x? { do! y; } return 1;",
+            "return x?;",
+            "return! x?;",
+        ] {
+            assert!(
+                parse_error(source).starts_with("`?` would exit"),
+                "{source}"
+            );
+        }
     }
 }

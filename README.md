@@ -83,6 +83,15 @@ also irrefutable. Loop bodies support `let!`, `and!`, `do!`, and nested loops, b
 terminal `return`, `return!`, or `try!`. Both the protected body and handler of
 `try!` must end in `return` or `return!`.
 
+### Control flow inside expressions
+
+Embedded expressions end up inside generated closures, where `?`, `return`,
+`break`, `continue`, and `.await` would not refer to the enclosing function or
+loop. They are therefore compile errors in all three macros, unless they stay
+inside a closure, `async` block, or ordinary loop within the expression. Use
+`let!` in place of `?`. The check cannot see into the arguments of other macros,
+such as `vec![x?]`.
+
 ## Two lowering strategies
 
 `result!` and `option!` use direct lowering. A binding becomes a `match` inside
