@@ -87,7 +87,7 @@ fn direct_loops_can_follow_a_binding() {
     let value = result! {
         let! numbers = Ok::<_, String>(["1", "2"]);
         for! raw in numbers {
-            do! parse::<i32>(raw);
+            let! _ = parse::<i32>(raw);
         }
         while! false {}
         return numbers.len();
@@ -97,7 +97,7 @@ fn direct_loops_can_follow_a_binding() {
     let value = option! {
         do! Some(());
         for! step in [Some(1), None] {
-            do! step;
+            let! _ = step;
         }
         return 1;
     };

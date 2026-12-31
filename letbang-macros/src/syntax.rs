@@ -7,7 +7,7 @@ use crate::flow::{always_returns, contains_yield};
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
 const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, \
-`try!`, `yield`, `yield!`, `return`, or `return!`";
+`match!`, `try!`, `yield`, `yield!`, `return`, or `return!`";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatementKind {
@@ -43,6 +43,14 @@ pub(crate) struct Branch {
     pub(crate) body: Vec<Statement>,
 }
 
+/// What a `match` or `match!` inspects.
+pub(crate) enum Scrutinee {
+    /// The value of an ordinary expression, for `match`.
+    Value(Expr),
+    /// The value that a step produces, for `match!`.
+    Step(Expr),
+}
+
 /// A `match` arm, with the statements to run when its pattern matches.
 pub(crate) struct Arm {
     pub(crate) pattern: Pat,
@@ -75,7 +83,7 @@ pub(crate) enum Statement {
     },
     Match {
         keyword: Token![match],
-        scrutinee: Expr,
+        scrutinee: Scrutinee,
         arms: Vec<Arm>,
     },
     TryWith {
@@ -337,7 +345,13 @@ fn parse_arm(input: ParseStream<'_>, place: Place) -> syn::Result<Arm> {
 
 fn parse_match(input: ParseStream<'_>, place: Place) -> syn::Result<Statement> {
     let keyword = input.parse::<Token![match]>()?;
-    let scrutinee = parse_embedded_before_brace(input)?;
+    let runs_step = input.parse::<Option<Token![!]>>()?.is_some();
+    let expression = parse_embedded_before_brace(input)?;
+    let scrutinee = if runs_step {
+        Scrutinee::Step(expression)
+    } else {
+        Scrutinee::Value(expression)
+    };
     let content;
     braced!(content in input);
     let mut arms = Vec::new();
@@ -473,6 +487,7 @@ mod tests {
             "while! x? { do! y; } return 1;",
             "if x? { do! y; } return 1;",
             "match x? { y => { do! y; } } return 1;",
+            "match! x? { y => { do! y; } } return 1;",
             "match x { y if y? => { do! y; } } return 1;",
             "for! i in x? { do! y; } return 1;",
             "yield x?;",
@@ -509,6 +524,7 @@ mod tests {
             "if let Some(y) = x { do! y; } return 2;",
             "if x { yield 1; }",
             "match x { 1 | 2 => { return 1; } y if y > 3 => { return y; }, _ => { return! z; } }",
+            "match! x { Some(y) => { return y; } None => { return 1; } }",
         ] {
             assert!(syn::parse_str::<CeBody>(source).is_ok(), "{source}");
         }

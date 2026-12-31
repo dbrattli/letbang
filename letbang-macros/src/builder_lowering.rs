@@ -7,7 +7,8 @@ use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::flow::{always_returns, contains_yield, may_return};
-use crate::syntax::{BuilderInput, Statement};
+use crate::syntax::{BuilderInput, Scrutinee, Statement};
+use crate::unit_step::require_unit;
 
 /// What the statements of a block produce between them.
 #[derive(Clone, Copy)]
@@ -194,7 +195,10 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
         }
         Statement::Do { computation } => {
             let rest = lower_builder(remaining, context);
-            quote! { #builder.bind(#computation, move |_| #rest) }
+            let location = Span::mixed_site().located_at(computation.span());
+            let value = format_ident!("__ce_value", span = location);
+            let check = require_unit(computation, &value);
+            quote! { #builder.bind(#computation, move |#value| { #check #rest }) }
         }
         Statement::While { condition, body } => {
             context.then(lower_while(condition, body, context), remaining)
@@ -222,9 +226,19 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
             arms,
         } => {
             let bodies: Vec<_> = arms.iter().map(|arm| &arm.body[..]).collect();
-            lower_choice(keyword.span, &bodies, remaining, context, |bodies| {
-                choose_arm(scrutinee, arms, bodies)
-            })
+            let lower = |matched: &dyn ToTokens| {
+                lower_choice(keyword.span, &bodies, remaining, context, |bodies| {
+                    choose_arm(&matched, arms, bodies)
+                })
+            };
+            match scrutinee {
+                Scrutinee::Value(value) => lower(value),
+                Scrutinee::Step(step) => {
+                    let matched = format_ident!("__ce_matched", span = Span::mixed_site());
+                    let chosen = lower(&matched);
+                    quote! { #builder.bind(#step, move |#matched| { #chosen }) }
+                }
+            }
         }
         Statement::TryWith {
             body,

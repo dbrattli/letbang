@@ -59,6 +59,7 @@ scope of their own.
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
 | `try!` | `try_with(delay(protected), handler)` |
+| `match!` | `bind(step, continuation)`, with a `match` in the continuation |
 | `if`, `match` | an ordinary `if` or `match`, then `bind` |
 | `yield` | `yield_(value)` |
 | `yield!` | `yield_from(items)` |
@@ -66,7 +67,8 @@ scope of their own.
 
 Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
-the start of the continuation. Loop bodies end in `return_(())`.
+the start of the continuation. For `do!`, the continuation requires the value to be
+`()`, so that no value is lost by accident. Loop bodies end in `return_(())`.
 
 ### Conditions
 
@@ -78,7 +80,7 @@ so they leave the generated closure with an ordinary Rust `return` instead:
 if done {                 let chosen = if done {
     return 0;                 return builder.return_(0);
 } else {                  } else {
-    do! half(8);              builder.bind(half(8), move |_| builder.return_(()))
+    do! save(8);              builder.bind(save(8), move |()| builder.return_(()))
 }                         };
 return 1;                 builder.bind(chosen, move |_| builder.return_(1))
 ```

@@ -86,7 +86,7 @@ fn loops_can_share_values_with_the_rest_of_the_block() {
         }
         while! total < 20 {
             let _ = { total += 1; };
-            do! query(&connection, 1);
+            let! _ = query(&connection, 1);
         }
         return! query(&connection, total - 15);
     };

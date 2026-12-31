@@ -147,11 +147,12 @@ smaller builder without the traits.
 | `let pattern = value;` | Bind an ordinary value |
 | `let! pattern = step;` | Run a step and bind its value |
 | `and! pattern = step;` | Bind an independent step; must follow a `let!` or `and!` |
-| `do! step;` | Run a step and ignore its value |
+| `do! step;` | Run a step whose value is `()`; use `let! _ = step;` to ignore another value |
 | `for! pattern in items { ... }` | Repeat the body for each item |
 | `while! condition { ... }` | Repeat the body while a `bool` expression is true |
 | `if condition { ... } else { ... }` | Choose which steps to run; `else if` and `if let` work too |
 | `match value { pattern => { ... } }` | Choose by pattern; each arm needs braces |
+| `match! step { pattern => { ... } }` | Run a step and choose by its value |
 | `yield value;` | Produce an item, in builders for sequences |
 | `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
@@ -178,7 +179,7 @@ fn half(x: i32) -> Result<i32, &'static str> {
 let recovered = result! {
     for! x in [2, 3, 4] {
         if x != 3 {
-            do! half(x);
+            let! _ = half(x);
         }
     }
     try! {
@@ -201,6 +202,8 @@ assert_eq!(recovered, Ok(7));
   an expression inside a block, and are compile errors. Use `let!` in place of
   `?`. They still work within a closure, `async` block, or ordinary loop. The
   check cannot see into the arguments of other macros, such as `vec![x?]`.
+- **Negation:** a macro cannot see spaces, so `match !x`, `return !x`, and
+  `yield !x` mean `match! x`, `return! x`, and `yield! x`. Write `match (!x)`.
 - **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
 - **Captures:** `builder!` and `async_result!` take ownership of the variables
   they use. Pass a reference to keep using a variable afterwards.

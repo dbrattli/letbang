@@ -60,7 +60,7 @@ fn result_short_circuits_without_evaluating_later_steps() {
 fn result_supports_do_and_return_bang() {
     let with_do = result! {
         let! a = half(8);
-        do! half(a);
+        let! _ = half(a);
         return a;
     };
     assert_eq!(with_do, Ok(4));
@@ -305,7 +305,7 @@ fn result_drops_temporaries_after_each_step() {
     let counter = RefCell::new(0);
     let sum = result! {
         let! a = increment(&mut counter.borrow_mut());
-        do! increment(&mut counter.borrow_mut());
+        let! _ = increment(&mut counter.borrow_mut());
         let! b = increment(&mut counter.borrow_mut());
         return a + b;
     };

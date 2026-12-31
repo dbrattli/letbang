@@ -1,8 +1,7 @@
 //! Generates an `if` or `match` around branches that have been lowered.
 
 use proc_macro2::TokenStream as TokenStream2;
-use quote::quote;
-use syn::Expr;
+use quote::{quote, ToTokens};
 
 use crate::syntax::{Arm, Branch};
 
@@ -18,7 +17,7 @@ pub(crate) fn choose_branch(
 
 /// A `match` that runs one of `bodies`.
 pub(crate) fn choose_arm(
-    scrutinee: &Expr,
+    scrutinee: &impl ToTokens,
     arms: &[Arm],
     bodies: Vec<TokenStream2>,
 ) -> TokenStream2 {

@@ -11,7 +11,8 @@ use syn::{Expr, Pat};
 use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
-use crate::syntax::{AndBinding, Arm, Binding, Branch, CeBody, Statement};
+use crate::syntax::{AndBinding, Arm, Binding, Branch, CeBody, Scrutinee, Statement};
+use crate::unit_step::require_unit;
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
@@ -210,12 +211,21 @@ fn lower_if(
     choose_branch(branches, bodies, otherwise)
 }
 
-fn lower_match(scrutinee: &Expr, arms: &[Arm], kind: DirectKind) -> TokenStream2 {
+fn lower_match(scrutinee: &Scrutinee, arms: &[Arm], kind: DirectKind) -> TokenStream2 {
     let bodies = arms
         .iter()
         .map(|arm| lower_statements(&arm.body, kind))
         .collect();
-    choose_arm(scrutinee, arms, bodies)
+    match scrutinee {
+        Scrutinee::Value(value) => choose_arm(value, arms, bodies),
+        Scrutinee::Step(step) => {
+            // A statement of its own drops the step's temporaries before the arms run.
+            let matched = format_ident!("__ce_matched", span = located_at(step));
+            let value = kind.run_step(step);
+            let chosen = choose_arm(&matched, arms, bodies);
+            quote! {{ let #matched = #value; #chosen }}
+        }
+    }
 }
 
 fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
@@ -225,10 +235,7 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             binding,
             and_bindings,
         } => lower_bind(binding, and_bindings, kind),
-        Statement::Do { computation } => {
-            let value = kind.run_step(computation);
-            quote! { let _ = #value; }
-        }
+        Statement::Do { computation } => require_unit(computation, &kind.run_step(computation)),
         Statement::While { condition, body } => {
             let body = lower_statements(body, kind);
             quote! { while #condition { #body } }

@@ -46,7 +46,7 @@ fn builder_macro_supports_option_lowering() {
     let demo = builder! {
         OptionBuilder::new();
         let! a = half_option(8);
-        do! half_option(a);
+        let! _ = half_option(a);
         return a + 1;
     };
 

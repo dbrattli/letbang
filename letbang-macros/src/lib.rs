@@ -9,6 +9,7 @@ mod crate_path;
 mod direct_lowering;
 mod flow;
 mod syntax;
+mod unit_step;
 
 #[proc_macro]
 pub fn result(input: TokenStream) -> TokenStream {
