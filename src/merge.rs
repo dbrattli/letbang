@@ -1,58 +1,10 @@
-//! The behavior shared by the asynchronous `Result` builders.
+//! The concurrent join behind `and!` in `async_result!`.
 //!
-//! These functions name no `Send` bound. Each returned future is `Send` exactly
-//! when its inputs are, so a builder chooses by the bounds it declares.
+//! It uses only `std`, so it works with any executor.
 
 use std::future::{poll_fn, Future, IntoFuture};
 use std::pin::{pin, Pin};
 use std::task::{Context, Poll};
-
-pub(super) async fn bind<T, U, E, C, F, R>(computation: C, f: F) -> Result<U, E>
-where
-    C: Future<Output = Result<T, E>>,
-    F: FnOnce(T) -> R,
-    R: Future<Output = Result<U, E>>,
-{
-    let next = f(computation.await?);
-    next.await
-}
-
-pub(super) async fn try_with<T, E, C, F, R>(computation: C, f: F) -> Result<T, E>
-where
-    C: Future<Output = Result<T, E>>,
-    F: FnOnce(E) -> R,
-    R: Future<Output = Result<T, E>>,
-{
-    let handler = match computation.await {
-        Ok(value) => return Ok(value),
-        Err(error) => f(error),
-    };
-    handler.await
-}
-
-pub(super) async fn for_each<I, E, F, R>(iterable: I, mut f: F) -> Result<(), E>
-where
-    I: IntoIterator,
-    F: FnMut(I::Item) -> R,
-    R: Future<Output = Result<(), E>>,
-{
-    for item in iterable {
-        f(item).await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn while_loop<E, C, F, R>(mut condition: C, mut f: F) -> Result<(), E>
-where
-    C: FnMut() -> bool,
-    F: FnMut() -> R,
-    R: Future<Output = Result<(), E>>,
-{
-    while condition() {
-        f().await?;
-    }
-    Ok(())
-}
 
 /// One side of a merge, keeping its value until the other side is ready.
 struct MergeSide<'a, C, T> {

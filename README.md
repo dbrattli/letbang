@@ -1,7 +1,7 @@
 # letbang: computation expressions for Rust
 
 `letbang` brings the idea behind F# computation expressions to Rust. You write
-steps in order with `let!`, and a *builder* decides what happens between them:
+steps in order with `let!`, and the kind of block decides what happens between them:
 collect every error, run steps concurrently, thread state, or parse input.
 
 It is most useful where `?` falls short. `?` stops at the first error, but a
@@ -41,23 +41,27 @@ ideas from F#, but does not accept F# source code.
 cargo add letbang
 ```
 
-## Builders
+## Blocks
 
-A `builder!` block starts with a builder, followed by the steps:
+Three macros need no builder. They expand to ordinary statements:
+
+| Macro | Each step is a | Behavior | `and!` |
+|---|---|---|---|
+| `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
+| `result!` | `Result<T, E>` | Stops at the first `Err` | No |
+| `option!` | `Option<T>` | Stops at the first `None` | No |
+
+`builder!` starts with a builder, followed by the steps. It is more flexible, but
+has a few more [limitations](#limitations):
 
 | Builder | Each step is a | Behavior | `and!` |
 |---|---|---|---|
 | `ValidationBuilder` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
-| `AsyncResultBuilder` | `AsyncResult<T, E>` | See [Async](#async) | Runs steps concurrently |
-| `SendAsyncResultBuilder` | `SendAsyncResult<T, E>` | Same, for multi-threaded executors | Runs steps concurrently |
 | `StateBuilder` | `State<S, T>` | Threads state through the steps | No |
 | `ParserBuilder` | `Parser<T>` | Threads the remaining input | No |
-| `ResultBuilder` | `Result<T, E>` | Stops at the first `Err` | No |
-| `OptionBuilder` | `Option<T>` | Stops at the first `None` | No |
 
-Three macros take no builder: `result!`, `option!`, and [`async_result!`](#async).
-They expand to ordinary statements, without closures, so they have fewer
-[limitations](#limitations) and are the better choice where they apply. You can also [write your own builder][own-builder].
+`ResultBuilder` and `OptionBuilder` match `result!` and `option!`, for code that is
+generic over builders. You can also [write your own builder][own-builder].
 
 ### Validation
 
@@ -124,10 +128,6 @@ parallel.
 Nothing runs until the future is awaited. Like `async move`, the block takes
 ownership of the variables it uses. Its future is `Send` when everything it holds
 across an `.await` is, so it works with `tokio::spawn`.
-
-`AsyncResultBuilder` and `SendAsyncResultBuilder` do the same through `builder!`,
-but need boxed futures, and their steps cannot borrow from earlier ones. Prefer
-`async_result!`.
 
 ### State
 

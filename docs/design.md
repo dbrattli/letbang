@@ -61,9 +61,8 @@ Larger `and!` groups nest to the right, so `a, b, c` becomes
 the start of the continuation. Loop bodies end in `return_(())`.
 
 `run(delay(body))` lets a builder decide when the block starts. The provided
-builders run the body straight away. For `State`, `Parser`, and the async
-builders, that only constructs a computation, which does its work when it is run
-or polled.
+builders run the body straight away. For `State` and `Parser`, that only
+constructs a computation, which does its work when it is run.
 
 ## Traits or inherent methods
 
@@ -76,13 +75,10 @@ builder can provide its operations in two ways:
   and only the operations you need have to exist. Using a missing one is a
   "no method" error.
 
-If a builder has both, inherent methods win. The provided builders use this in
-two places:
-
-- `SendAsyncResultBuilder` has only inherent methods, because the trait cannot
-  require closures to be `Send`.
-- `ValidationBuilder` implements the traits, but its inherent `bind` and `merge`
-  also accept a plain `Result<T, E>`.
+If a builder has both, inherent methods win. `ValidationBuilder` uses this: it
+implements the traits, but its inherent `bind` and `merge` also accept a plain
+`Result<T, E>`. A builder whose closures must be `Send` needs inherent methods,
+because the trait cannot require it.
 
 `and!` is separate from `Builder` so that a builder which cannot combine
 independent steps rejects it, instead of silently running them in sequence.
