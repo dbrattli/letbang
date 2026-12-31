@@ -10,6 +10,7 @@ mod direct_lowering;
 mod flow;
 mod syntax;
 mod unit_step;
+mod validation_group;
 
 #[proc_macro]
 pub fn result(input: TokenStream) -> TokenStream {
@@ -43,6 +44,18 @@ pub fn validation(input: TokenStream) -> TokenStream {
 pub fn async_result(input: TokenStream) -> TokenStream {
     let body = parse_macro_input!(input as syntax::CeBody);
     direct_lowering::expand_direct(body, direct_lowering::DirectKind::AsyncResult).into()
+}
+
+/// Validates in asynchronous steps, as a future of a `Validation`.
+///
+/// Steps can be any futures of a `Result<T, E>` or a `Validation<T, E>`. Those joined
+/// by `and!` run concurrently, and all of them finish, so that every error is
+/// collected. A failure stops the block once its group is done. The block takes
+/// ownership of the variables it uses, like `async_result!`.
+#[proc_macro]
+pub fn async_validation(input: TokenStream) -> TokenStream {
+    let body = parse_macro_input!(input as syntax::CeBody);
+    direct_lowering::expand_direct(body, direct_lowering::DirectKind::AsyncValidation).into()
 }
 
 #[proc_macro]

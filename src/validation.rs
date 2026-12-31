@@ -64,3 +64,39 @@ where
         }
     }
 }
+
+/// Checks every item, collecting the values, or the errors of all that fail.
+///
+/// `check` can return a `Result<T, E>` or a `Validation<T, E>`. To stop at the
+/// first error instead, collect an iterator into a `Result<Vec<T>, E>`.
+///
+/// ```
+/// use letbang::validate_all;
+///
+/// let parse = |input: &str| input.parse::<u8>().map_err(|_| format!("bad: {input}"));
+///
+/// assert_eq!(validate_all(["1", "2"], parse), Ok(vec![1, 2]));
+/// assert_eq!(
+///     validate_all(["1", "x", "y"], parse),
+///     Err(vec!["bad: x".to_owned(), "bad: y".to_owned()])
+/// );
+/// ```
+pub fn validate_all<I, T, X, E>(
+    items: I,
+    mut check: impl FnMut(I::Item) -> Result<T, X>,
+) -> Validation<Vec<T>, E>
+where
+    I: IntoIterator,
+    X: IntoErrors<E>,
+{
+    let mut errors = Vec::new();
+    let mut values = Vec::new();
+    for item in items {
+        values.extend(collect_errors(&mut errors, check(item)));
+    }
+    if errors.is_empty() {
+        Ok(values)
+    } else {
+        Err(errors)
+    }
+}

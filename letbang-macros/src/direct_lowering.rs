@@ -8,11 +8,12 @@ use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::spanned::Spanned;
 use syn::{Expr, Pat};
 
-use crate::binding_group::{declare, merge_group, BindingGroup};
+use crate::binding_group::{declare, group_bindings, merge_group, BindingGroup};
 use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::syntax::{AndBinding, Arm, Binding, Branch, CeBody, Scrutinee, Statement};
 use crate::unit_step::{lower_plain, require_unit};
+use crate::validation_group::{collect_concurrently, collect_in_order};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
@@ -27,13 +28,14 @@ pub(crate) enum DirectKind {
     Option,
     AsyncResult,
     Validation,
+    AsyncValidation,
 }
 
 impl DirectKind {
     fn success(self, value: &impl ToTokens) -> TokenStream2 {
         match self {
             Self::Option => quote! { ::core::option::Option::Some(#value) },
-            Self::Result | Self::AsyncResult | Self::Validation => {
+            Self::Result | Self::AsyncResult | Self::Validation | Self::AsyncValidation => {
                 quote! { ::core::result::Result::Ok(#value) }
             }
         }
@@ -48,6 +50,10 @@ impl DirectKind {
             Self::Validation => {
                 let crate_path = letbang_path();
                 quote_spanned! {span=> #crate_path::__private::into_validation(#step) }
+            }
+            Self::AsyncValidation => {
+                let crate_path = letbang_path();
+                quote_spanned! {span=> #crate_path::__private::into_validation((#step).await) }
             }
         }
     }
@@ -64,14 +70,16 @@ impl DirectKind {
                     ::core::option::Option::None => return ::core::option::Option::None,
                 }
             },
-            Self::Result | Self::AsyncResult | Self::Validation => quote_spanned! {span=>
-                match #outcome {
-                    ::core::result::Result::Ok(#value) => #value,
-                    ::core::result::Result::Err(#error) => {
-                        return ::core::result::Result::Err(#error)
+            Self::Result | Self::AsyncResult | Self::Validation | Self::AsyncValidation => {
+                quote_spanned! {span=>
+                    match #outcome {
+                        ::core::result::Result::Ok(#value) => #value,
+                        ::core::result::Result::Err(#error) => {
+                            return ::core::result::Result::Err(#error)
+                        }
                     }
                 }
-            },
+            }
         }
     }
 
@@ -84,7 +92,7 @@ impl DirectKind {
         match self {
             Self::Result => quote! { (|| -> ::core::result::Result<_, _> { #body })() },
             Self::Option => quote! { (|| -> ::core::option::Option<_> { #body })() },
-            Self::AsyncResult => quote! { async { #body }.await },
+            Self::AsyncResult | Self::AsyncValidation => quote! { async { #body }.await },
             Self::Validation => quote! {
                 (|| -> ::core::result::Result<_, ::std::vec::Vec<_>> { #body })()
             },
@@ -93,7 +101,7 @@ impl DirectKind {
 }
 
 /// The span of generated code that reports its errors at `step`.
-fn located_at(step: &impl ToTokens) -> Span {
+pub(crate) fn located_at(step: &impl ToTokens) -> Span {
     Span::mixed_site().located_at(step.span())
 }
 
@@ -105,13 +113,13 @@ fn lower_bind(binding: &Binding, and_bindings: &[AndBinding], kind: DirectKind) 
         DirectKind::Result | DirectKind::Option => {
             let error = syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error();
             // Still declares the names, so that later uses are not reported too.
-            let declarations = std::iter::once(binding)
-                .chain(and_bindings.iter().map(|and_binding| &and_binding.binding))
+            let declarations = group_bindings(binding, and_bindings)
                 .map(|binding| declare(binding, &kind.run_step(&binding.expression)));
             quote! { #error #(#declarations)* }
         }
         DirectKind::AsyncResult => lower_concurrent_group(binding, and_bindings),
-        DirectKind::Validation => lower_validation_group(binding, and_bindings),
+        DirectKind::Validation => collect_in_order(binding, and_bindings),
+        DirectKind::AsyncValidation => collect_concurrently(binding, and_bindings),
     }
 }
 
@@ -132,41 +140,6 @@ fn lower_concurrent_group(binding: &Binding, and_bindings: &[AndBinding]) -> Tok
     }
 }
 
-/// Runs every step, collecting the errors in one list, and then binds the values.
-///
-/// A statement for each step drops its temporaries before the next one runs.
-fn lower_validation_group(binding: &Binding, and_bindings: &[AndBinding]) -> TokenStream2 {
-    let crate_path = letbang_path();
-    let errors = format_ident!("__ce_errors", span = Span::mixed_site());
-    let bindings: Vec<_> = std::iter::once(binding)
-        .chain(and_bindings.iter().map(|and_binding| &and_binding.binding))
-        .collect();
-    let values: Vec<_> = (0..bindings.len())
-        .map(|index| format_ident!("__ce_value_{index}", span = Span::mixed_site()))
-        .collect();
-    let steps = bindings.iter().zip(&values).map(|(binding, value)| {
-        let step = &binding.expression;
-        let span = located_at(step);
-        quote_spanned! {span=>
-            let #value = #crate_path::__private::collect_errors(&mut #errors, #step);
-        }
-    });
-    let declarations = bindings
-        .iter()
-        .zip(&values)
-        .map(|(binding, value)| declare(binding, &quote!(#value)));
-
-    quote! {
-        let mut #errors = ::std::vec::Vec::new();
-        #(#steps)*
-        let (#(#values,)*) = match (#(#values,)*) {
-            (#(::core::option::Option::Some(#values),)*) => (#(#values,)*),
-            _ => return ::core::result::Result::Err(#errors),
-        };
-        #(#declarations)*
-    }
-}
-
 fn lower_try_with(
     body: &[Statement],
     pattern: &Pat,
@@ -179,11 +152,14 @@ fn lower_try_with(
     let error = format_ident!("__ce_error", span = Span::mixed_site());
     let success = kind.success(&quote!(_));
     let (failure, reason) = match kind {
-        DirectKind::Result | DirectKind::AsyncResult | DirectKind::Validation => (
+        DirectKind::Option => (quote! { ::core::option::Option::None }, quote!(())),
+        DirectKind::Result
+        | DirectKind::AsyncResult
+        | DirectKind::Validation
+        | DirectKind::AsyncValidation => (
             quote! { ::core::result::Result::Err(#error) },
             quote!(#error),
         ),
-        DirectKind::Option => (quote! { ::core::option::Option::None }, quote!(())),
     };
 
     quote! {
@@ -291,6 +267,6 @@ pub(crate) fn expand_direct(body: CeBody, kind: DirectKind) -> TokenStream2 {
     match kind {
         DirectKind::Result | DirectKind::Option | DirectKind::Validation => kind.scope(body),
         // `move`, so that the future can outlive the function creating it.
-        DirectKind::AsyncResult => quote! { async move { #body } },
+        DirectKind::AsyncResult | DirectKind::AsyncValidation => quote! { async move { #body } },
     }
 }

@@ -43,11 +43,12 @@ cargo add letbang
 
 ## Blocks
 
-Four macros need no builder. They expand to ordinary statements:
+Five macros need no builder. They expand to ordinary statements:
 
 | Macro | Each step is a | Behavior | `and!` |
 |---|---|---|---|
 | `validation!` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
+| `async_validation!` | Future of either of those | Awaits steps, collects errors | Runs every step concurrently |
 | `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
 | `result!` | `Result<T, E>` | Stops at the first `Err` | No |
 | `option!` | `Option<T>` | Stops at the first `None` | No |
@@ -72,6 +73,44 @@ Because both forms are accepted, the compiler sometimes needs help:
 - If every step returns a `Validation`, name the error type of the result:
   `let person: Validation<_, &str> = validation! { ... };`.
 - A literal `Ok(1)` as a step needs `Ok::<_, &str>(1)`.
+
+To check every item of a list, use `validate_all`. It returns the values, or the
+errors of all items that fail, and works as a step:
+
+```rust
+use letbang::{validate_all, validation, Validation};
+
+fn title(input: &str) -> Result<&str, String> {
+    if input.is_empty() {
+        Err("title is empty".to_owned())
+    } else {
+        Ok(input)
+    }
+}
+
+fn tag(input: &str) -> Result<&str, String> {
+    if input.contains(' ') {
+        Err(format!("tag `{input}` has a space"))
+    } else {
+        Ok(input)
+    }
+}
+
+let post = validation! {
+    let! title = title("");
+    and! tags = validate_all(["rust", "f sharp", "c e"], tag);
+    return (title, tags);
+};
+
+assert_eq!(
+    post,
+    Err(vec![
+        "title is empty".to_owned(),
+        "tag `f sharp` has a space".to_owned(),
+        "tag `c e` has a space".to_owned(),
+    ])
+);
+```
 
 ### Async
 
@@ -122,6 +161,41 @@ parallel.
 Nothing runs until the future is awaited. Like `async move`, the block takes
 ownership of the variables it uses. Its future is `Send` when everything it holds
 across an `.await` is, so it works with `tokio::spawn`.
+
+`async_validation!` is `validation!` for asynchronous steps. Those joined by `and!`
+run concurrently, and all of them finish, so that every error is collected:
+
+```rust
+use futures::executor::block_on;
+use letbang::async_validation;
+
+async fn free_name(name: &str) -> Result<String, String> {
+    match name {
+        "ada" => Err(format!("{name} is taken")),
+        _ => Ok(name.to_owned()),
+    }
+}
+
+async fn free_email(email: &str) -> Result<String, String> {
+    match email {
+        "ada@example.com" => Err(format!("{email} is in use")),
+        _ => Ok(email.to_owned()),
+    }
+}
+
+let account = async_validation! {
+    let! name = free_name("ada");
+    and! email = free_email("ada@example.com");
+    return (name, email);
+};
+
+assert_eq!(
+    block_on(account),
+    Err(vec!["ada is taken".to_owned(), "ada@example.com is in use".to_owned()])
+);
+```
+
+In both, a step that is not asynchronous can be wrapped in `std::future::ready`.
 
 ### Your own
 
@@ -207,15 +281,15 @@ assert_eq!(recovered, Ok(7));
 - **Negation:** a macro cannot see spaces, so `match !x`, `return !x`, and
   `yield !x` mean `match! x`, `return! x`, and `yield! x`. Write `match (!x)`.
 - **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
-- **Captures:** `builder!` and `async_result!` take ownership of the variables
-  they use. Pass a reference to keep using a variable afterwards.
+- **Captures:** `builder!`, `async_result!`, and `async_validation!` take ownership of
+  the variables they use. Pass a reference to keep using a variable afterwards.
   Changing a captured number in a `builder!` loop only changes a copy; use a `Cell`.
 - **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
   cannot borrow a value from an earlier step. A variable used inside a loop cannot
   be used again after it, nor one used in a `try!` body in its handler, unless it
   is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
-  checked.
+  checked. Use `validate_all` to check them all.
 - **Partial returns in `builder!`:** a branch of an `if` or `match` must either always `return`
   or never do so.
 - **Long `builder!` blocks:** steps nest, so a block with more than about 125 of
@@ -237,9 +311,13 @@ the source of most of its syntax and of the builder model behind `builder!`. The
 paper [The F# Computation Expression Zoo][ce-zoo] by Tomas Petricek and Don Syme
 relates them to abstractions such as monoids, monads, and applicative functors.
 
+`async_validation!` and `validate_all` borrow ideas from
+[FsToolkit.ErrorHandling][fstoolkit], an F# library for error handling.
+
 Licensed under the MIT license.
 
 [fsharp-ce]: https://learn.microsoft.com/en-us/dotnet/fsharp/language-reference/computation-expressions
+[fstoolkit]: https://demystifyfp.gitbook.io/fstoolkit-errorhandling
 [ce-zoo]: https://tomasp.net/academic/papers/computation-zoo/computation-zoo.pdf
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
 [fsharp-differences]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#differences-from-f

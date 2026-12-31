@@ -10,7 +10,7 @@ error: `return` cannot be used inside an expression, only as a statement of the 
 12 |         let a = if true { return } else { 1 };
    |                           ^^^^^^
 
-error: `.await` is not supported here; use `let!` in an `async_result!` block
+error: `.await` is not supported here; use `let!` in an `async_result!` or `async_validation!` block
   --> tests/errors/escaping_control_flow.rs:16:38
    |
 16 |         return std::future::ready(1).await;

@@ -22,6 +22,14 @@ pub(crate) fn declare(binding: &Binding, value: &TokenStream2) -> TokenStream2 {
     quote! { let #pattern #annotation = #value; }
 }
 
+/// Every binding of a group, in source order.
+pub(crate) fn group_bindings<'a>(
+    binding: &'a Binding,
+    and_bindings: &'a [AndBinding],
+) -> impl Iterator<Item = &'a Binding> {
+    std::iter::once(binding).chain(and_bindings.iter().map(|and_binding| &and_binding.binding))
+}
+
 /// Merges a group pairwise with `merge`, reading its result from `value`.
 ///
 /// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, which is

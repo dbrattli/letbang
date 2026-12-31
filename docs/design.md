@@ -8,8 +8,8 @@ How the macros expand, and how to write your own builder. For usage, see the
 `letbang-macros` parses a block into a small syntax tree, then generates code in
 one of two ways.
 
-**Direct lowering** is used by `result!`, `option!`, `validation!`, and
-`async_result!`. Each binding becomes a `let` whose `match` returns early on an
+**Direct lowering** is used by `result!`, `option!`, `validation!`, `async_result!`,
+and `async_validation!`. Each binding becomes a `let` whose `match` returns early on an
 `Err` or `None`. Loops become ordinary Rust loops. No builder is involved:
 
 ```text
@@ -18,7 +18,7 @@ let! a = half(8);         let a = match half(8) { Ok(value) => value,
 return a + 1;             return Ok(a + 1);
 ```
 
-The statements share one scope: an `async move` block for `async_result!`, and a
+The statements share one scope: an `async move` block for the async macros, and a
 closure that runs at once for the others. Steps can therefore borrow earlier
 values, and temporaries such as lock guards are dropped after each step. An
 `async` block is already lazy, and the compiler works out whether its future is
@@ -26,6 +26,8 @@ values, and temporaries such as lock guards are dropped after each step. An
 
 With `and!`, `validation!` runs each step in a statement of its own and collects the
 errors in one list, while `async_result!` joins the futures and awaits them together.
+`async_validation!` does both: it awaits a join that also continues after a failure, and
+then collects the errors.
 
 **Builder lowering** is used by `builder!`. Each step becomes a method call on the
 builder, with the rest of the block as a closure:
