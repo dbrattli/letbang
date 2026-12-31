@@ -1,5 +1,3 @@
-use proc_macro2::TokenStream as TokenStream2;
-use quote::{quote, ToTokens};
 use syn::parse::{Parse, ParseStream};
 use syn::{braced, Expr, Ident, Pat, Token, Type};
 
@@ -24,17 +22,6 @@ pub(crate) struct Binding {
     pub(crate) pattern: Pat,
     pub(crate) annotation: Option<Type>,
     pub(crate) expression: Expr,
-}
-
-/// Declares a binding's pattern, initialized with `value`.
-pub(crate) fn declare(binding: &Binding, value: &impl ToTokens) -> TokenStream2 {
-    let Binding {
-        pattern,
-        annotation,
-        ..
-    } = binding;
-    let annotation = annotation.as_ref().map(|annotation| quote!(: #annotation));
-    quote! { let #pattern #annotation = #value; }
 }
 
 /// An `and!` binding, evaluated independently of the `let!` it follows.

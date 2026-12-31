@@ -1,77 +1,102 @@
+//! Lowers a block to ordinary Rust statements that exit on the first failure.
+//!
+//! Statements stay in one scope instead of nesting in closures, so steps can
+//! borrow earlier values, and temporaries are dropped after each step.
+
 use proc_macro2::{Span, TokenStream as TokenStream2};
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned, ToTokens};
+use syn::spanned::Spanned;
 use syn::{Expr, Pat};
 
-use crate::syntax::{declare, CeBody, Statement};
+use crate::binding_group::{declare, merge_group};
+use crate::crate_path::letbang_path;
+use crate::syntax::{AndBinding, Binding, CeBody, Statement};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
-the first failure; use `builder!` with `ValidationBuilder` to accumulate errors";
+the first failure; use `async_result!` to run steps concurrently, or `builder!` with \
+`ValidationBuilder` to accumulate errors";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DirectKind {
     Result,
     Option,
+    AsyncResult,
 }
 
-/// Runs `rest` with the step's value bound to `value`, or exits the block.
-fn lower_step(
-    computation: &Expr,
-    value: TokenStream2,
-    rest: TokenStream2,
-    kind: DirectKind,
-) -> TokenStream2 {
-    let error = format_ident!("__ce_error", span = Span::mixed_site());
+impl DirectKind {
+    fn success(self, value: &impl ToTokens) -> TokenStream2 {
+        match self {
+            Self::Result | Self::AsyncResult => quote! { ::core::result::Result::Ok(#value) },
+            Self::Option => quote! { ::core::option::Option::Some(#value) },
+        }
+    }
 
-    match kind {
-        DirectKind::Result => quote! {
-            match #computation {
-                ::core::result::Result::Ok(#value) => { #rest }
-                ::core::result::Result::Err(#error) => {
-                    return ::core::result::Result::Err(#error)
-                }
+    /// The step's own `Result` or `Option`.
+    fn evaluate(self, computation: &impl ToTokens) -> TokenStream2 {
+        match self {
+            Self::Result | Self::Option => quote!(#computation),
+            // Spanned so that a step which is not a future is reported there.
+            Self::AsyncResult => {
+                let span = Span::mixed_site().located_at(computation.span());
+                quote_spanned! {span=> (#computation).await }
             }
-        },
-        DirectKind::Option => quote! {
-            match #computation {
-                ::core::option::Option::Some(#value) => { #rest }
-                ::core::option::Option::None => {
-                    return ::core::option::Option::None
+        }
+    }
+
+    /// The step's value, or an exit from the block if it failed.
+    fn unwrap(self, computation: &impl ToTokens) -> TokenStream2 {
+        let outcome = self.evaluate(computation);
+        // Located at the step, so that type errors are reported there.
+        let span = Span::mixed_site().located_at(computation.span());
+        let value = format_ident!("__ce_value", span = span);
+        let error = format_ident!("__ce_error", span = span);
+
+        match self {
+            Self::Result | Self::AsyncResult => quote_spanned! {span=>
+                match #outcome {
+                    ::core::result::Result::Ok(#value) => #value,
+                    ::core::result::Result::Err(#error) => {
+                        return ::core::result::Result::Err(#error)
+                    }
                 }
-            }
-        },
+            },
+            Self::Option => quote_spanned! {span=>
+                match #outcome {
+                    ::core::option::Option::Some(#value) => #value,
+                    ::core::option::Option::None => return ::core::option::Option::None,
+                }
+            },
+        }
+    }
+
+    /// Runs `body` in a scope of its own, which its exits do not leave.
+    fn scope(self, body: TokenStream2) -> TokenStream2 {
+        match self {
+            Self::Result => quote! { (|| -> ::core::result::Result<_, _> { #body })() },
+            Self::Option => quote! { (|| -> ::core::option::Option<_> { #body })() },
+            Self::AsyncResult => quote! { async { #body }.await },
+        }
     }
 }
 
-fn lower_while(
-    condition: &Expr,
-    body: &[Statement],
-    rest: TokenStream2,
-    kind: DirectKind,
-) -> TokenStream2 {
-    let body = lower_direct_with_default(body, kind, Some(quote!({})));
-
-    quote! {
-        while #condition {
-            #body
-        }
-        #rest
+fn lower_bind(binding: &Binding, and_bindings: &[AndBinding], kind: DirectKind) -> TokenStream2 {
+    let Some(first) = and_bindings.first() else {
+        return declare(binding, &kind.unwrap(&binding.expression));
+    };
+    if kind != DirectKind::AsyncResult {
+        return syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error();
     }
-}
 
-fn lower_for(
-    pattern: &Pat,
-    iterable: &Expr,
-    body: &[Statement],
-    rest: TokenStream2,
-    kind: DirectKind,
-) -> TokenStream2 {
-    let body = lower_direct_with_default(body, kind, Some(quote!({})));
-
+    let crate_path = letbang_path();
+    let value = format_ident!("__ce_merged", span = Span::mixed_site());
+    let group = merge_group(binding, and_bindings, &value, &|span, left, right| {
+        quote_spanned! {span=> #crate_path::__private::merge(#left, #right) }
+    });
+    let merged = kind.unwrap(&group.computation);
+    let declarations = group.declarations;
     quote! {
-        for #pattern in #iterable {
-            #body
-        }
-        #rest
+        let #value = #merged;
+        #declarations
     }
 }
 
@@ -81,109 +106,85 @@ fn lower_try_with(
     handler: &[Statement],
     kind: DirectKind,
 ) -> TokenStream2 {
-    let protected = lower_direct(body, kind);
-    let handler = lower_direct(handler, kind);
-    let result = format_ident!("__ce_result", span = Span::mixed_site());
+    let protected = kind.scope(lower_statements(body, kind));
+    let handler = kind.scope(lower_statements(handler, kind));
+    let outcome = format_ident!("__ce_outcome", span = Span::mixed_site());
     let error = format_ident!("__ce_error", span = Span::mixed_site());
+    let success = kind.success(&quote!(_));
+    let (failure, reason) = match kind {
+        DirectKind::Result | DirectKind::AsyncResult => (
+            quote! { ::core::result::Result::Err(#error) },
+            quote!(#error),
+        ),
+        DirectKind::Option => (quote! { ::core::option::Option::None }, quote!(())),
+    };
 
-    match kind {
-        DirectKind::Result => quote! {
-            match (|| -> ::core::result::Result<_, _> { #protected })() {
-                #result @ ::core::result::Result::Ok(_) => #result,
-                ::core::result::Result::Err(#error) => {
-                    let #pattern = #error;
-                    (|| -> ::core::result::Result<_, _> { #handler })()
-                }
+    quote! {
+        match #protected {
+            // Returned as is, so that both parts have the same type.
+            #outcome @ #success => #outcome,
+            #failure => {
+                let #pattern = #reason;
+                #handler
             }
-        },
-        DirectKind::Option => quote! {
-            match (|| -> ::core::option::Option<_> { #protected })() {
-                #result @ ::core::option::Option::Some(_) => #result,
-                ::core::option::Option::None => {
-                    let #pattern = ();
-                    (|| -> ::core::option::Option<_> { #handler })()
-                }
-            }
-        },
+        }
     }
 }
 
-fn lower_direct(statements: &[Statement], kind: DirectKind) -> TokenStream2 {
-    lower_direct_with_default(statements, kind, None)
-}
-
-fn lower_direct_with_default(
-    statements: &[Statement],
-    kind: DirectKind,
-    default: Option<TokenStream2>,
-) -> TokenStream2 {
-    let Some(statement) = statements.first() else {
-        return default
-            .unwrap_or_else(|| quote! { compile_error!("empty computation expression"); });
-    };
-
+fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
     match statement {
-        Statement::Let(binding) => {
-            let rest = lower_direct_with_default(&statements[1..], kind, default);
-            let declaration = declare(binding, &binding.expression);
-            quote! {{ #declaration #rest }}
-        }
+        Statement::Let(binding) => declare(binding, &binding.expression.to_token_stream()),
         Statement::Bind {
             binding,
             and_bindings,
-        } => {
-            if let Some(and_binding) = and_bindings.first() {
-                return syn::Error::new(and_binding.keyword.span(), UNSUPPORTED_AND)
-                    .to_compile_error();
-            }
-            let rest = lower_direct_with_default(&statements[1..], kind, default);
-            let value = format_ident!("__ce_value", span = Span::mixed_site());
-            let declaration = declare(binding, &value);
-            lower_step(
-                &binding.expression,
-                quote!(#value),
-                quote! { #declaration #rest },
-                kind,
-            )
-        }
+        } => lower_bind(binding, and_bindings, kind),
         Statement::Do { computation } => {
-            let rest = lower_direct_with_default(&statements[1..], kind, default);
-            lower_step(computation, quote!(_), rest, kind)
+            let value = kind.unwrap(computation);
+            quote! { let _ = #value; }
         }
         Statement::While { condition, body } => {
-            let rest = lower_direct_with_default(&statements[1..], kind, default.clone());
-            lower_while(condition, body, rest, kind)
+            let body = lower_statements(body, kind);
+            quote! { while #condition { #body } }
         }
         Statement::For {
             pattern,
             iterable,
             body,
-        } => {
-            let rest = lower_direct_with_default(&statements[1..], kind, default.clone());
-            lower_for(pattern, iterable, body, rest, kind)
-        }
+        } => lower_for(pattern, iterable, body, kind),
         Statement::TryWith {
             body,
             pattern,
             handler,
         } => lower_try_with(body, pattern, handler, kind),
-        Statement::Return { value } => match kind {
-            DirectKind::Result => quote! { ::core::result::Result::Ok(#value) },
-            DirectKind::Option => quote! { ::core::option::Option::Some(#value) },
-        },
-        Statement::ReturnComputation { computation } => quote! { return #computation },
+        Statement::Return { value } => {
+            let success = kind.success(value);
+            quote! { return #success; }
+        }
+        Statement::ReturnComputation { computation } => {
+            let outcome = kind.evaluate(computation);
+            quote! { return #outcome; }
+        }
     }
 }
 
+fn lower_for(pattern: &Pat, iterable: &Expr, body: &[Statement], kind: DirectKind) -> TokenStream2 {
+    let body = lower_statements(body, kind);
+    quote! { for #pattern in #iterable { #body } }
+}
+
+fn lower_statements(statements: &[Statement], kind: DirectKind) -> TokenStream2 {
+    statements
+        .iter()
+        .map(|statement| lower_statement(statement, kind))
+        .collect()
+}
+
 pub(crate) fn expand_direct(body: CeBody, kind: DirectKind) -> TokenStream2 {
-    let body = lower_direct(&body.statements, kind);
+    let body = lower_statements(&body.statements, kind);
 
     match kind {
-        DirectKind::Result => quote! {
-            (|| -> ::core::result::Result<_, _> { #body })()
-        },
-        DirectKind::Option => quote! {
-            (|| -> ::core::option::Option<_> { #body })()
-        },
+        DirectKind::Result | DirectKind::Option => kind.scope(body),
+        // `move`, so that the future can outlive the function creating it.
+        DirectKind::AsyncResult => quote! { async move { #body } },
     }
 }

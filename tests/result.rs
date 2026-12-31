@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use letbang::{builder, result, ResultBuilder};
 
@@ -293,4 +293,22 @@ fn builder_result_try_with_recovers_an_error() {
     };
 
     assert_eq!(demo, Ok(7));
+}
+
+#[test]
+fn result_drops_temporaries_after_each_step() {
+    fn increment(value: &mut i32) -> Result<i32, &'static str> {
+        *value += 1;
+        Ok(*value)
+    }
+
+    let counter = RefCell::new(0);
+    let sum = result! {
+        let! a = increment(&mut counter.borrow_mut());
+        do! increment(&mut counter.borrow_mut());
+        let! b = increment(&mut counter.borrow_mut());
+        return a + b;
+    };
+
+    assert_eq!(sum, Ok(4));
 }

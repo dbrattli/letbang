@@ -48,15 +48,16 @@ A `builder!` block starts with a builder, followed by the steps:
 | Builder | Each step is a | Behavior | `and!` |
 |---|---|---|---|
 | `ValidationBuilder` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
-| `AsyncResultBuilder` | `AsyncResult<T, E>` | Awaits steps in order | Runs steps concurrently |
+| `AsyncResultBuilder` | `AsyncResult<T, E>` | See [Async](#async) | Runs steps concurrently |
 | `SendAsyncResultBuilder` | `SendAsyncResult<T, E>` | Same, for multi-threaded executors | Runs steps concurrently |
 | `StateBuilder` | `State<S, T>` | Threads state through the steps | No |
 | `ParserBuilder` | `Parser<T>` | Threads the remaining input | No |
 | `ResultBuilder` | `Result<T, E>` | Stops at the first `Err` | No |
 | `OptionBuilder` | `Option<T>` | Stops at the first `None` | No |
 
-For `Result` and `Option` there are also the shorthands `result!` and `option!`,
-which take no builder. You can also [write your own builder][own-builder].
+Three macros take no builder: `result!`, `option!`, and [`async_result!`](#async).
+They expand to ordinary statements, without closures, so they have fewer
+[limitations](#limitations) and are the better choice where they apply. You can also [write your own builder][own-builder].
 
 ### Validation
 
@@ -76,42 +77,57 @@ Because both forms are accepted, the compiler sometimes needs help:
 
 ### Async
 
-The async builders use standard futures and work with any executor:
+`async_result!` runs asynchronous steps in order, or concurrently with `and!`.
+Steps are ordinary futures of a `Result`, so any `async fn` will do, and they can
+borrow values from earlier steps. It works with any executor:
 
 ```rust
 use futures::executor::block_on;
-use letbang::{builder, AsyncResult, AsyncResultBuilder};
+use letbang::async_result;
 
-fn half(x: i32) -> AsyncResult<'static, i32, &'static str> {
-    Box::pin(async move {
-        if x % 2 == 0 {
-            Ok(x / 2)
-        } else {
-            Err("odd number")
-        }
-    })
+struct Shop {
+    discount: u32,
 }
 
-let computation = builder! {
-    AsyncResultBuilder::<&str>::new();
-    let! a = half(8);
-    and! b = half(6);
-    let sum = a + b;
-    let! c = half(a);
-    return sum + c;
+async fn open(name: &str) -> Result<Shop, String> {
+    if name.is_empty() {
+        Err("shop has no name".to_owned())
+    } else {
+        Ok(Shop { discount: 1 })
+    }
+}
+
+async fn price(shop: &Shop, item: &str) -> Result<u32, String> {
+    match item {
+        "tea" => Ok(5 - shop.discount),
+        "cake" => Ok(8 - shop.discount),
+        _ => Err(format!("no {item} here")),
+    }
+}
+
+let total = async_result! {
+    let! shop = open("corner");
+    let! tea = price(&shop, "tea");
+    and! cake = price(&shop, "cake");
+    return tea + cake;
 };
 
-assert_eq!(block_on(computation), Ok(9));
+assert_eq!(block_on(total), Ok(11));
 ```
 
-Here `a` and `b` run concurrently, and `c` waits for both. The first failure is
-returned at once, and unfinished steps are dropped, which cancels them at their
-current `.await`. If several steps fail in the same poll, the first in source
-order wins. All steps share one task, so they are concurrent but not parallel.
+Here the two prices are fetched concurrently, once the shop is open. The first
+failure is returned at once, and unfinished steps are dropped, which cancels them
+at their current `.await`. If several steps fail in the same poll, the first in
+source order wins. All steps share one task, so they are concurrent but not
+parallel.
 
-`tokio::spawn` and other multi-threaded executors need `Send` futures. Use
-`SendAsyncResultBuilder` there. Everything the block captures or holds between
-steps must then be `Send`.
+Nothing runs until the future is awaited. Like `async move`, the block takes
+ownership of the variables it uses. Its future is `Send` when everything it holds
+across an `.await` is, so it works with `tokio::spawn`.
+
+`AsyncResultBuilder` and `SendAsyncResultBuilder` do the same through `builder!`,
+but need boxed futures, and their steps cannot borrow from earlier ones. Prefer
+`async_result!`.
 
 ### State
 
@@ -210,8 +226,11 @@ assert_eq!(recovered, Ok(7));
   `?`. They still work within a closure, `async` block, or ordinary loop. The
   check cannot see into the arguments of other macros, such as `vec![x?]`.
 - **Loops:** `for!` and `while!` have no `break`, `continue`, or early `return`.
-- **Captures:** `builder!` moves the variables it uses. Pass a reference to keep
-  using a variable afterwards.
+- **Captures:** `builder!` and `async_result!` take ownership of the variables
+  they use. Pass a reference to keep using a variable afterwards.
+- **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
+  cannot borrow a value from an earlier step, and a variable used inside a loop
+  cannot be used again after it, unless it is `Copy` or a reference.
 - **Validation:** `return!` needs a `Validation`, not a plain `Result`.
 - **Parsers:** `ParseError` holds only a message, without a source position.
 - **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not

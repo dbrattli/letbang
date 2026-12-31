@@ -1,8 +1,10 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
-use quote::{format_ident, quote, quote_spanned};
+use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::{Expr, Pat};
 
-use crate::syntax::{declare, AndBinding, Binding, BuilderInput, Statement};
+use crate::binding_group::{declare, merge_group, BindingGroup};
+use crate::crate_path::letbang_path;
+use crate::syntax::{BuilderInput, Statement};
 
 struct BuilderContext {
     builder: Ident,
@@ -15,52 +17,6 @@ impl BuilderContext {
         builder.set_span(builder.span().located_at(location));
         builder
     }
-}
-
-fn letbang_path() -> TokenStream2 {
-    match proc_macro_crate::crate_name("letbang") {
-        Ok(proc_macro_crate::FoundCrate::Name(name)) => {
-            let ident = Ident::new(&name, Span::call_site());
-            quote!(::#ident)
-        }
-        // `Itself` also covers this package's examples and doctests, where
-        // `crate` is not letbang. To use `builder!` within the library itself,
-        // add `extern crate self as letbang;` to its root.
-        Ok(proc_macro_crate::FoundCrate::Itself) | Err(_) => quote!(::letbang),
-    }
-}
-
-/// Merges a `let!`/`and!` group into one computation, bound to `value`.
-///
-/// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, which is
-/// taken apart one binding at a time so that each can have its own annotation.
-/// Computations are still evaluated in source order.
-fn lower_binding_group(
-    binding: &Binding,
-    and_bindings: &[AndBinding],
-    value: &Ident,
-    context: &BuilderContext,
-) -> (TokenStream2, TokenStream2) {
-    let computation = &binding.expression;
-    let Some((next, remaining)) = and_bindings.split_first() else {
-        return (quote!(#computation), declare(binding, value));
-    };
-    let builder = context.builder_at(next.keyword.span());
-    let first = format_ident!("__ce_first", span = Span::mixed_site());
-    let declaration = declare(binding, &first);
-    let (rest_computation, rest_declarations) =
-        lower_binding_group(&next.binding, remaining, value, context);
-
-    (
-        quote_spanned! {next.keyword.span()=>
-            #builder.merge(#computation, #rest_computation)
-        },
-        quote! {
-            let (#first, #value) = #value;
-            #declaration
-            #rest_declarations
-        },
-    )
 }
 
 fn lower_for(
@@ -145,7 +101,7 @@ fn lower_builder_with_default(
     match statement {
         Statement::Let(binding) => {
             let rest = lower_builder_with_default(&statements[1..], context, default);
-            let declaration = declare(binding, &binding.expression);
+            let declaration = declare(binding, &binding.expression.to_token_stream());
             quote! {{ #declaration #rest }}
         }
         Statement::Bind {
@@ -153,8 +109,13 @@ fn lower_builder_with_default(
             and_bindings,
         } => {
             let value = format_ident!("__ce_value", span = Span::mixed_site());
-            let (computation, declarations) =
-                lower_binding_group(binding, and_bindings, &value, context);
+            let BindingGroup {
+                computation,
+                declarations,
+            } = merge_group(binding, and_bindings, &value, &|span, left, right| {
+                let builder = context.builder_at(span);
+                quote_spanned! {span=> #builder.merge(#left, #right) }
+            });
             let rest = lower_builder_with_default(&statements[1..], context, default);
 
             quote! {

@@ -12,7 +12,7 @@ use syn::{Expr, Label, Lifetime};
 const TRY: &str = "`?` would exit this block, not the enclosing function; use `let!` instead";
 const RETURN: &str = "`return` is only supported as the final statement of the block";
 const LOOP_JUMP: &str = "`break` and `continue` cannot leave a computation expression's loop";
-const AWAIT: &str = "`.await` is not supported here; use `let!` with `AsyncResultBuilder`";
+const AWAIT: &str = "`.await` is not supported here; use `let!` in an `async_result!` block";
 
 /// Reports every escaping construct in `expression` as one combined error.
 pub(crate) fn reject_escapes(expression: &Expr) -> syn::Result<()> {

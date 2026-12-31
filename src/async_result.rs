@@ -9,6 +9,7 @@ use crate::builder::{Builder, DeferredComputation, MergeBuilder};
 mod ops;
 mod send;
 
+pub use ops::merge;
 pub use send::{SendAsyncResult, SendAsyncResultBuilder};
 
 /// A boxed future producing a `Result<T, E>`.
