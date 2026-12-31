@@ -3,7 +3,9 @@ name = "letbang"
 version = "0.1.0"
 edition = "2021"
 description = "A spike for computational expressions in Rust"
-repository = "git@github.com:dbrattli/letbang.git"
+repository = "https://github.com/dbrattli/letbang"
+license = "MIT"
+readme = "README.md"
 
 [lib]
 name = "letbang"
@@ -14,7 +16,7 @@ members = ["letbang-macros"]
 resolver = "2"
 
 [dependencies]
-letbang-macros = { path = "letbang-macros" }
+letbang-macros = { version = "0.1.0", path = "letbang-macros" }
 
 [dev-dependencies]
 futures = "0.3"

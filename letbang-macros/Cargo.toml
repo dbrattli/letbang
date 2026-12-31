@@ -3,6 +3,8 @@ name = "letbang-macros"
 version = "0.1.0"
 edition = "2021"
 description = "Procedural macros for the letbang computational-expression spike"
+repository = "https://github.com/dbrattli/letbang"
+license = "MIT"
 
 [lib]
 proc-macro = true
