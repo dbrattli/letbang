@@ -2,7 +2,7 @@
 name = "letbang"
 version = "0.1.0"
 edition = "2021"
-description = "F#-style computation expressions for Rust, with error-accumulating validation and concurrent async"
+description = "Collect every validation error, or run async steps concurrently, with F#-style computation expressions"
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
 readme = "README.md"
