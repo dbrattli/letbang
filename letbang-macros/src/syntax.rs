@@ -1,5 +1,7 @@
 use syn::parse::{Parse, ParseStream};
-use syn::{braced, Expr, Pat, Token};
+use syn::{braced, Expr, Ident, Pat, Token};
+
+const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StatementKind {
@@ -9,13 +11,22 @@ enum StatementKind {
     For,
     Try,
     Return,
+    And,
     Unknown,
+}
+
+/// An `and!` binding, evaluated independently of the `let!` it follows.
+pub(crate) struct AndBinding {
+    pub(crate) keyword: Ident,
+    pub(crate) pattern: Pat,
+    pub(crate) computation: Expr,
 }
 
 pub(crate) enum Statement {
     Bind {
         pattern: Pat,
         computation: Expr,
+        and_bindings: Vec<AndBinding>,
     },
     Do {
         computation: Expr,
@@ -66,20 +77,49 @@ fn statement_kind(input: ParseStream<'_>) -> StatementKind {
         "for" => StatementKind::For,
         "try" => StatementKind::Try,
         "return" => StatementKind::Return,
+        "and" => StatementKind::And,
         _ => StatementKind::Unknown,
     }
+}
+
+/// Parses the `pattern = computation;` shared by `let!` and `and!`.
+fn parse_binding(input: ParseStream<'_>) -> syn::Result<(Pat, Expr)> {
+    let pattern = input.call(Pat::parse_single)?;
+    input.parse::<Token![=]>()?;
+    let computation = input.parse::<Expr>()?;
+    input.parse::<Token![;]>()?;
+    Ok((pattern, computation))
+}
+
+fn at_and_binding(input: ParseStream<'_>) -> bool {
+    statement_kind(input) == StatementKind::And && input.peek2(Token![!])
+}
+
+fn parse_and_binding(input: ParseStream<'_>) -> syn::Result<AndBinding> {
+    let keyword = input.parse::<Ident>()?;
+    input.parse::<Token![!]>()?;
+    let (pattern, computation) = parse_binding(input)?;
+    Ok(AndBinding {
+        keyword,
+        pattern,
+        computation,
+    })
 }
 
 fn parse_bind(input: ParseStream<'_>) -> syn::Result<Statement> {
     input.parse::<Token![let]>()?;
     input.parse::<Token![!]>()?;
-    let pattern = input.call(Pat::parse_single)?;
-    input.parse::<Token![=]>()?;
-    let computation = input.parse::<Expr>()?;
-    input.parse::<Token![;]>()?;
+    let (pattern, computation) = parse_binding(input)?;
+    let mut and_bindings = Vec::new();
+
+    while at_and_binding(input) {
+        and_bindings.push(parse_and_binding(input)?);
+    }
+
     Ok(Statement::Bind {
         pattern,
         computation,
+        and_bindings,
     })
 }
 
@@ -178,6 +218,7 @@ fn parse_loop_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
         StatementKind::Do if input.peek2(Token![!]) => parse_do(input),
         StatementKind::While if input.peek2(Token![!]) => parse_while(input),
         StatementKind::For if input.peek2(Token![!]) => parse_for(input),
+        StatementKind::And => Err(input.error(MISPLACED_AND)),
         _ => Err(input.error("loop bodies support `let!`, `do!`, `while!`, and `for!`")),
     }
 }
@@ -191,6 +232,7 @@ fn parse_statement(input: ParseStream<'_>) -> syn::Result<Statement> {
         StatementKind::Try if input.peek2(Token![!]) => parse_try_with(input),
         StatementKind::Return if input.peek2(Token![!]) => parse_return_computation(input),
         StatementKind::Return => parse_return(input),
+        StatementKind::And => Err(input.error(MISPLACED_AND)),
         _ => {
             Err(input
                 .error("expected `let!`, `do!`, `while!`, `for!`, `try!`, `return`, or `return!`"))
@@ -232,5 +274,44 @@ impl Parse for BuilderInput {
         input.parse::<Token![;]>()?;
         let body = input.parse::<CeBody>()?;
         Ok(Self { builder, body })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_error(source: &str) -> String {
+        match syn::parse_str::<CeBody>(source) {
+            Ok(_) => panic!("expected a parse error"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn and_bindings_are_grouped_with_their_let() {
+        let body =
+            syn::parse_str::<CeBody>("let! a = x; and! b = y; and! c = z; let! d = w; return a;")
+                .unwrap();
+        let group_sizes: Vec<_> = body
+            .statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Bind { and_bindings, .. } => Some(and_bindings.len()),
+                _ => None,
+            })
+            .collect();
+
+        assert_eq!(group_sizes, [2, 0]);
+    }
+
+    #[test]
+    fn misplaced_and_is_rejected() {
+        assert_eq!(parse_error("and! a = x; return a;"), MISPLACED_AND);
+        assert_eq!(parse_error("do! x; and! a = y; return a;"), MISPLACED_AND);
+        assert_eq!(
+            parse_error("for! i in xs { and! a = y; } return 1;"),
+            MISPLACED_AND
+        );
     }
 }

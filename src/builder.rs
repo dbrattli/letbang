@@ -60,6 +60,24 @@ pub trait Builder<'a>: Copy {
         F: FnMut() -> Self::Computation<()> + 'a;
 }
 
+/// A builder that can combine independent computations, enabling `and!`.
+///
+/// This is separate from `Builder` so that `and!` is a compile error for
+/// builders that would otherwise silently run its bindings in sequence.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not support `and!`",
+    label = "this builder cannot merge independent computations",
+    note = "use separate `let!` bindings, or a builder implementing `MergeBuilder`"
+)]
+pub trait MergeBuilder<'a>: Builder<'a> {
+    /// Combines two computations, neither of which depends on the other's value.
+    fn merge<T: 'a, U: 'a>(
+        self,
+        left: Self::Computation<T>,
+        right: Self::Computation<U>,
+    ) -> Self::Computation<(T, U)>;
+}
+
 /// A builder for `Result<T, E>` computations.
 pub struct ResultBuilder<E> {
     marker: PhantomData<fn() -> E>,

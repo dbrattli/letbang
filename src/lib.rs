@@ -6,10 +6,12 @@
 
 pub mod async_builder;
 pub mod builder;
+pub mod validation;
 
 pub use async_builder::{AsyncResult, AsyncResultBuilder};
 pub use builder::{
-    Builder, DeferredComputation, OptionBuilder, ParseError, ParseResult, Parser, ParserBuilder,
-    ResultBuilder, State, StateBuilder,
+    Builder, DeferredComputation, MergeBuilder, OptionBuilder, ParseError, ParseResult, Parser,
+    ParserBuilder, ResultBuilder, State, StateBuilder,
 };
 pub use letbang_macros::{builder, option, result};
+pub use validation::{Validation, ValidationBuilder};

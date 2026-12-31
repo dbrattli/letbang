@@ -1,12 +1,21 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::{Expr, Pat};
 
-use crate::syntax::{BuilderInput, Statement};
+use crate::syntax::{AndBinding, BuilderInput, Statement};
 
 struct BuilderContext {
     builder: Ident,
     crate_path: TokenStream2,
+}
+
+impl BuilderContext {
+    /// The builder variable, with errors about it reported at `location`.
+    fn builder_at(&self, location: Span) -> Ident {
+        let mut builder = self.builder.clone();
+        builder.set_span(builder.span().located_at(location));
+        builder
+    }
 }
 
 fn letbang_path() -> TokenStream2 {
@@ -18,6 +27,32 @@ fn letbang_path() -> TokenStream2 {
         }
         Err(_) => quote!(::letbang),
     }
+}
+
+/// Merges a `let!`/`and!` group into one computation and one matching pattern.
+///
+/// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, bound
+/// by `(a, (b, c))`. Computations are still evaluated in source order.
+fn lower_binding_group(
+    pattern: &Pat,
+    computation: &Expr,
+    and_bindings: &[AndBinding],
+    context: &BuilderContext,
+) -> (TokenStream2, TokenStream2) {
+    let Some((next, remaining)) = and_bindings.split_first() else {
+        return (quote!(#pattern), quote!(#computation));
+    };
+    let builder = context.builder_at(next.keyword.span());
+    let crate_path = &context.crate_path;
+    let (rest_pattern, rest_computation) =
+        lower_binding_group(&next.pattern, &next.computation, remaining, context);
+
+    (
+        quote! { (#pattern, #rest_pattern) },
+        quote_spanned! {next.keyword.span()=>
+            #crate_path::MergeBuilder::merge(#builder, #computation, #rest_computation)
+        },
+    )
 }
 
 fn lower_for(
@@ -125,7 +160,10 @@ fn lower_builder_with_default(
         Statement::Bind {
             pattern,
             computation,
+            and_bindings,
         } => {
+            let (pattern, computation) =
+                lower_binding_group(pattern, computation, and_bindings, context);
             let rest = lower_builder_with_default(&statements[1..], context, default.clone());
             let value = format_ident!("__ce_value", span = Span::mixed_site());
 

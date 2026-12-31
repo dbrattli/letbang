@@ -4,6 +4,44 @@ This repository is a small proof of concept for an idiomatic Rust DSL inspired
 by F# computational expressions. It does **not** attempt to accept F# source
 code or provide transparent F# compatibility.
 
+## Accumulating errors with `and!`
+
+`?` stops at the first error. With `ValidationBuilder`, bindings joined by
+`and!` are independent: every one is checked, and all errors are reported.
+
+```rust
+use letbang::{builder, Validation, ValidationBuilder};
+
+fn name(input: &str) -> Validation<String, &'static str> {
+    if input.is_empty() {
+        Err(vec!["name is empty"])
+    } else {
+        Ok(input.to_owned())
+    }
+}
+
+fn age(input: &str) -> Validation<u8, &'static str> {
+    input.parse().map_err(|_| vec!["age is not a number"])
+}
+
+let person = builder! {
+    ValidationBuilder::new();
+    let! name = name("");
+    and! age = age("old");
+    return (name, age);
+};
+
+assert_eq!(person, Err(vec!["name is empty", "age is not a number"]));
+```
+
+`Validation<T, E>` is an alias for `Result<T, Vec<E>>`. Computations run in
+source order and cannot refer to each other's bindings. A following `let!` can
+use all of them, and only runs if the whole group succeeded.
+
+`and!` lowers to `MergeBuilder::merge`, a trait separate from `Builder`.
+Of the provided builders only `ValidationBuilder` implements it; using `and!`
+with another builder, or in `result!` and `option!`, is a compile error.
+
 ## Surface syntax
 
 ```rust
@@ -29,6 +67,7 @@ assert_eq!(value, Ok(6));
 The currently supported grammar is:
 
 - `let! pattern = computation;`
+- `and! pattern = computation;` directly after a `let!` or another `and!`
 - `do! computation;`
 - `return value;` as the final statement
 - `return! computation;` as the final statement, returning the computation
@@ -37,10 +76,10 @@ The currently supported grammar is:
 - `for! pattern in iterable { ... }`
 - `try! { ... } with pattern => { ... }` as the final statement
 
-The `let!`, `do!`, and `return` forms require semicolons; loops and `try!` use
+The `let!`, `and!`, `do!`, and `return` forms require semicolons; loops and `try!` use
 braced bodies. Patterns are supported; `builder!` currently requires irrefutable
 patterns because it binds the value inside a continuation. Handler patterns are
-also irrefutable. Loop bodies support `let!`, `do!`, and nested loops, but not
+also irrefutable. Loop bodies support `let!`, `and!`, `do!`, and nested loops, but not
 terminal `return`, `return!`, or `try!`. Both the protected body and handler of
 `try!` must end in `return` or `return!`.
 

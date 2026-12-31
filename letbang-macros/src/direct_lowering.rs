@@ -4,6 +4,9 @@ use syn::{Expr, Pat};
 
 use crate::syntax::{CeBody, Statement};
 
+const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
+the first failure; use `builder!` with `ValidationBuilder` to accumulate errors";
+
 #[derive(Clone, Copy)]
 pub(crate) enum DirectKind {
     Result,
@@ -94,7 +97,11 @@ fn lower_direct_with_default(
         Statement::Bind {
             pattern,
             computation,
+            and_bindings,
         } => {
+            if let Some(binding) = and_bindings.first() {
+                return syn::Error::new(binding.keyword.span(), UNSUPPORTED_AND).to_compile_error();
+            }
             let rest = lower_direct_with_default(&statements[1..], kind, default.clone());
             let error = format_ident!("__ce_error", span = Span::mixed_site());
 
