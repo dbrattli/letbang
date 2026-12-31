@@ -1,0 +1,20 @@
+[package]
+name = "letbang"
+version = "0.1.0"
+edition = "2021"
+description = "A spike for computational expressions in Rust"
+repository = "git@github.com:dbrattli/letbang.git"
+
+[lib]
+name = "letbang"
+path = "src/lib.rs"
+
+[workspace]
+members = ["letbang-macros"]
+resolver = "2"
+
+[dependencies]
+letbang-macros = { path = "letbang-macros" }
+
+[dev-dependencies]
+futures = "0.3"

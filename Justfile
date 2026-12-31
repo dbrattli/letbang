@@ -1,0 +1,34 @@
+# List available tasks
+default:
+    just --list
+
+# Format Rust sources
+fmt:
+    cargo fmt --all
+
+# Check formatting without modifying files
+fmt-check:
+    cargo fmt --all -- --check
+
+# Check all Cargo targets
+check:
+    cargo check --workspace --all-targets
+
+# Run tests
+test:
+    cargo test --workspace
+
+# Run Clippy with warnings denied
+clippy:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Build API documentation
+doc:
+    cargo doc --workspace --no-deps
+
+# Run the full local check suite
+ci: fmt-check check test clippy doc
+
+# Remove build artifacts
+clean:
+    cargo clean
