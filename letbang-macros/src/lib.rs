@@ -6,6 +6,7 @@ mod builder_lowering;
 mod control_flow;
 mod crate_path;
 mod direct_lowering;
+mod flow;
 mod syntax;
 
 #[proc_macro]

@@ -60,6 +60,7 @@ scope of their own.
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
 | `try!` | `try_with(delay(protected), handler)` |
+| `if` | an ordinary `if`, then `bind` |
 | `yield` | `yield_(value)` |
 | `yield!` | `yield_from(items)` |
 | the whole block | `run(delay(body))` |
@@ -68,15 +69,31 @@ Larger `and!` groups nest to the right, so `a, b, c` becomes
 `merge(a, merge(b, c))`. Type annotations end up on ordinary `let` statements at
 the start of the continuation. Loop bodies end in `return_(())`.
 
+### Conditions
+
+The branches of an `if` are computations of `()`, like loop bodies, and the rest of
+the block follows with `bind`. If some branches `return`, that would give them the
+wrong type. The rest then goes into the branches that do not:
+
+```text
+if done { return 0; }     if done { builder.return_(0) } else {
+let! a = half(8);             builder.bind(half(8), move |a| {
+return a;                         builder.return_(a)
+                              })
+                          }
+```
+
+If several branches do not `return`, each gets a copy of the rest.
+
 ### Sequences
 
 A block that contains `yield` or `yield!`, also inside a loop or `try!`, produces a
 sequence and not a single value. That changes how its parts are joined:
 
-- A `yield`, `yield!`, or loop is followed by `combine(first, delay(rest))`, where
+- A `yield`, `yield!`, loop, or `if` is followed by `combine(first, delay(rest))`, where
   other blocks use `bind`. The delay means that the rest starts only when the
   consumer has taken everything from the first part.
-- Loop bodies, and blocks that do not end in one of those, end in `zero()` and not in
+- Loop bodies, branches, and blocks that do not end in one of those, end in `zero()` and not in
   `return_(())`.
 
 ```text
@@ -182,6 +199,6 @@ For builders that implement the traits, see [`parser_builder`][parser],
 
 ## Open questions
 
-- `if` with steps or `yield` in its branches.
+- `match` with steps in its arms.
 - `use!`, `try`/`finally`, and custom operations.
 - `break`, `continue`, and early `return` in `for!` and `while!`.

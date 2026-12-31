@@ -10,7 +10,7 @@ use syn::{Expr, Pat};
 
 use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::crate_path::letbang_path;
-use crate::syntax::{AndBinding, Binding, CeBody, Statement};
+use crate::syntax::{AndBinding, Binding, Branch, CeBody, Statement};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
 the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
@@ -192,15 +192,28 @@ fn lower_try_with(
     };
 
     quote! {
-        match #protected {
+        return match #protected {
             // Returned as is, so that both parts have the same type.
             #outcome @ #success => #outcome,
             #failure => {
                 let #pattern = #reason;
                 #handler
             }
-        }
+        };
     }
+}
+
+fn lower_if(
+    branches: &[Branch],
+    otherwise: Option<&[Statement]>,
+    kind: DirectKind,
+) -> TokenStream2 {
+    let conditions = branches.iter().map(|branch| &branch.condition);
+    let bodies = branches
+        .iter()
+        .map(|branch| lower_statements(&branch.body, kind));
+    let otherwise = lower_statements(otherwise.unwrap_or_default(), kind);
+    quote! { #(if #conditions { #bodies } else)* { #otherwise } }
 }
 
 fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
@@ -223,6 +236,11 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             iterable,
             body,
         } => lower_for(pattern, iterable, body, kind),
+        Statement::If {
+            branches,
+            otherwise,
+            ..
+        } => lower_if(branches, otherwise.as_deref(), kind),
         Statement::TryWith {
             body,
             pattern,

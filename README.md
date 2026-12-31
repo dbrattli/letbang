@@ -150,6 +150,7 @@ smaller builder without the traits.
 | `do! step;` | Run a step and ignore its value |
 | `for! pattern in items { ... }` | Repeat the body for each item |
 | `while! condition { ... }` | Repeat the body while a `bool` expression is true |
+| `if condition { ... } else { ... }` | Choose which steps to run; `else if` and `if let` work too |
 | `yield value;` | Produce an item, in builders for sequences |
 | `yield! items;` | Produce every item of a sequence |
 | `return value;` | Finish with a value |
@@ -157,8 +158,9 @@ smaller builder without the traits.
 | `try! { ... } with pattern => { ... }` | Finish with a block, or a handler if it fails |
 
 A block ends with `return`, `return!`, or `try!`, and so do both parts of a
-`try!`. A block that uses `yield` can end anywhere. Loop bodies can contain `let`,
-`let!`, `and!`, `do!`, `yield`, `yield!`, and other loops.
+`try!`. A block that uses `yield` can end anywhere. An `if` can also `return` early,
+but not from inside a loop: loop bodies can contain everything except `return`,
+`return!`, and `try!`.
 Bindings can have a type, as in `let! x: i32 = step;`.
 
 ```rust
@@ -173,8 +175,10 @@ fn half(x: i32) -> Result<i32, &'static str> {
 }
 
 let recovered = result! {
-    for! x in [2, 4] {
-        do! half(x);
+    for! x in [2, 3, 4] {
+        if x != 3 {
+            do! half(x);
+        }
     }
     try! {
         let! value = half(3);
@@ -205,7 +209,9 @@ assert_eq!(recovered, Ok(7));
   is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
   checked.
-- **Conditions:** there is no `if` statement with steps or `yield` in its branches.
+- **`match`:** there is no `match` statement with steps in its arms. Use `if let`.
+- **Partial returns in `builder!`:** a branch of an `if` must either always `return`
+  or never do so.
 - **F# features:** `use!`, `try`/`finally`, and custom operations are not
   implemented.
 

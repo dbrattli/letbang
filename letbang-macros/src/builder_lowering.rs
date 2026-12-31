@@ -1,11 +1,12 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::spanned::Spanned;
-use syn::{Expr, Pat};
+use syn::{Expr, Pat, Token};
 
 use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::crate_path::letbang_path;
-use crate::syntax::{contains_yield, BuilderInput, Statement};
+use crate::flow::{always_returns, contains_yield, may_return};
+use crate::syntax::{Branch, BuilderInput, Statement};
 
 /// What the statements of a block produce between them.
 #[derive(Clone, Copy)]
@@ -15,6 +16,10 @@ enum BlockKind {
     /// A sequence, combined from the statements that `yield`.
     Sequence,
 }
+
+const PARTIAL_RETURN: &str =
+    "in `builder!`, each branch of an `if` must either always `return` or \
+never do so, but a branch here contains an `if` that only sometimes returns";
 
 struct BuilderContext {
     builder: Ident,
@@ -83,6 +88,47 @@ fn lower_while(condition: &Expr, body: &[Statement], context: &BuilderContext) -
     quote! { #builder.while_(move || #condition, move || { #body }) }
 }
 
+/// Lowers an `if` with the statements that follow it.
+///
+/// If no branch returns, they are ordinary computations that the rest of the block
+/// follows. Otherwise the rest runs only after the branches that do not return.
+fn lower_if(
+    keyword: Token![if],
+    branches: &[Branch],
+    otherwise: &[Statement],
+    remaining: &[Statement],
+    context: &BuilderContext,
+) -> TokenStream2 {
+    let bodies = || {
+        let bodies = branches.iter().map(|branch| branch.body.as_slice());
+        bodies.chain([otherwise])
+    };
+    if bodies().any(|body| may_return(body) && !always_returns(body)) {
+        return syn::Error::new(keyword.span, PARTIAL_RETURN).to_compile_error();
+    }
+
+    let returns = bodies().any(always_returns);
+    let lower_body = |body: &[Statement]| {
+        if !returns || always_returns(body) {
+            lower_builder(body, context)
+        } else if body.is_empty() {
+            lower_builder(remaining, context)
+        } else {
+            context.then(lower_builder(body, context), remaining)
+        }
+    };
+    let conditions = branches.iter().map(|branch| &branch.condition);
+    let bodies = branches.iter().map(|branch| lower_body(&branch.body));
+    let otherwise = lower_body(otherwise);
+    let chosen = quote! { #(if #conditions { #bodies } else)* { #otherwise } };
+
+    if returns {
+        chosen
+    } else {
+        context.then(chosen, remaining)
+    }
+}
+
 fn lower_try_with(
     body: &[Statement],
     pattern: &Pat,
@@ -146,6 +192,17 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
             iterable,
             body,
         } => context.then(lower_for(pattern, iterable, body, context), remaining),
+        Statement::If {
+            keyword,
+            branches,
+            otherwise,
+        } => lower_if(
+            *keyword,
+            branches,
+            otherwise.as_deref().unwrap_or_default(),
+            remaining,
+            context,
+        ),
         Statement::TryWith {
             body,
             pattern,

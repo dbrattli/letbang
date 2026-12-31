@@ -158,6 +158,31 @@ mod tests {
     }
 
     #[test]
+    fn branches_can_yield() {
+        let items = seq! {
+            for! n in 1..=6 {
+                if n % 3 == 0 {
+                    yield "fizz".to_owned();
+                } else if n == 5 {
+                    yield "buzz".to_owned();
+                    yield "!".to_owned();
+                } else if n > 1 {
+                    yield n.to_string();
+                }
+            }
+            if false {
+                yield "never".to_owned();
+            }
+            yield "done".to_owned();
+        };
+
+        assert_eq!(
+            items.collect::<Vec<_>>(),
+            ["2", "fizz", "4", "buzz", "!", "fizz", "done"]
+        );
+    }
+
+    #[test]
     fn code_runs_only_when_an_item_is_requested() {
         let log = RefCell::new(Vec::new());
         let log = &log;
