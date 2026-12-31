@@ -248,5 +248,5 @@ uses. `builder!` differs from it in a few ways:
 
 ## Open questions
 
-- `use!`, `try`/`finally`, and custom operations.
+- `try`/`finally` and custom operations.
 - `break`, `continue`, and early `return` in `for!` and `while!`.

@@ -276,6 +276,9 @@ but not from inside a loop: loop bodies can contain everything except `return`,
 `return!`, and `try!`.
 Bindings can have a type, as in `let! x: i32 = step;`.
 
+A handler can pass an error on with `return! Err(error);`, like `reraise ()` in F#. In
+an async block, that is `return! ready(Err(error));`, with `std::future::ready`.
+
 ```rust
 use letbang::result;
 
@@ -330,8 +333,10 @@ assert_eq!(recovered, Ok(7));
 - **Long `builder!` blocks:** steps nest, so a block with more than about 125 of
   them reaches the compiler's recursion limit. Split it, or raise the limit with
   `#![recursion_limit = "256"]` at the top of your crate.
-- **F# features:** `use!`, `try`/`finally`, and custom operations are not
-  implemented. `while!` takes an ordinary `bool`, not a computation of one. The
+- **Resources:** there is no `use!`, since Rust drops a value at the end of its block.
+  Give it a name, as in `let! _guard = step;`, because `let! _ = step;` drops it at once.
+- **F# features:** `try`/`finally` and custom operations are not implemented.
+  `while!` takes an ordinary `bool`, not a computation of one. The
   design notes list the [differences for builders][fsharp-differences].
 
 ## More
