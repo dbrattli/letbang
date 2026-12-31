@@ -1,4 +1,6 @@
-use letbang::{builder, option, result, OptionBuilder, ResultBuilder};
+use std::cell::Cell;
+
+use letbang::{builder, result, ResultBuilder};
 
 fn half(x: i32) -> Result<i32, &'static str> {
     if x % 2 == 0 {
@@ -8,12 +10,24 @@ fn half(x: i32) -> Result<i32, &'static str> {
     }
 }
 
-fn half_option(x: i32) -> Option<i32> {
-    if x % 2 == 0 {
-        Some(x / 2)
+fn checked_step(value: i32, visited: &Cell<i32>) -> Result<(), &'static str> {
+    visited.set(visited.get() + 1);
+    if value == 2 {
+        Err("stop")
     } else {
-        None
+        Ok(())
     }
+}
+
+fn decrement(cell: &Cell<u32>) -> Result<(), &'static str> {
+    cell.set(cell.get() - 1);
+    Ok(())
+}
+
+fn record_result(values: (i32, i32), total: &Cell<i32>) -> Result<(), &'static str> {
+    let (outer, inner) = values;
+    total.set(total.get() + outer * inner);
+    Ok(())
 }
 
 #[test]
@@ -59,23 +73,6 @@ fn result_supports_do_and_return_bang() {
 }
 
 #[test]
-fn option_bindings_short_circuit_on_none() {
-    let demo = option! {
-        let! a = half_option(8);
-        let! b = half_option(a);
-        return a + b;
-    };
-    assert_eq!(demo, Some(6));
-
-    let none = option! {
-        let! a = half_option(3);
-        let! b = half_option(a);
-        return a + b;
-    };
-    assert_eq!(none, None);
-}
-
-#[test]
 fn builder_macro_supports_result_lowering() {
     let demo = builder! {
         ResultBuilder::<&str>::new();
@@ -85,18 +82,6 @@ fn builder_macro_supports_result_lowering() {
     };
 
     assert_eq!(demo, Ok(6));
-}
-
-#[test]
-fn builder_macro_supports_option_lowering() {
-    let demo = builder! {
-        OptionBuilder::new();
-        let! a = half_option(8);
-        do! half_option(a);
-        return a + 1;
-    };
-
-    assert_eq!(demo, Some(5));
 }
 
 #[test]
@@ -185,21 +170,127 @@ fn result_for_loop_visits_every_item() {
 }
 
 #[test]
-fn option_for_loop_short_circuits_on_none() {
-    fn step(value: i32) -> Option<()> {
-        if value == 2 {
-            None
-        } else {
-            Some(())
-        }
-    }
-
-    let demo = option! {
+fn direct_result_loop_short_circuits() {
+    let visited = Cell::new(0);
+    let visited_ref = &visited;
+    let demo = result! {
         for! value in [1, 2, 3] {
-            do! step(value);
+            do! checked_step(value, visited_ref);
         }
         return 99;
     };
 
-    assert_eq!(demo, None);
+    assert_eq!(demo, Err("stop"));
+    assert_eq!(visited.get(), 2);
+}
+
+#[test]
+fn builder_result_for_loop_short_circuits() {
+    let visited = Cell::new(0);
+    let visited_ref = &visited;
+    let demo = builder! {
+        ResultBuilder::<&str>::new();
+        for! value in [1, 2, 3] {
+            do! checked_step(value, visited_ref);
+        }
+        return 99;
+    };
+
+    assert_eq!(demo, Err("stop"));
+    assert_eq!(visited.get(), 2);
+}
+
+#[test]
+fn builder_result_while_loop_repeats() {
+    let remaining = Cell::new(3);
+    let remaining_ref = &remaining;
+    let demo = builder! {
+        ResultBuilder::<&str>::new();
+        while! remaining_ref.get() > 0 {
+            do! decrement(remaining_ref);
+        }
+        return remaining_ref.get();
+    };
+
+    assert_eq!(demo, Ok(0));
+}
+
+#[test]
+fn builder_result_loop_supports_nested_loops() {
+    let total = Cell::new(0);
+    let total_ref = &total;
+    let demo = builder! {
+        ResultBuilder::<&str>::new();
+        for! outer in [1, 2] {
+            for! inner in [1, 2] {
+                do! record_result((outer, inner), total_ref);
+            }
+        }
+        return total_ref.get();
+    };
+
+    assert_eq!(demo, Ok(9));
+}
+
+#[test]
+fn result_try_with_recovers_an_error() {
+    let demo = result! {
+        try! {
+            let! value = half(3);
+            return value;
+        } with error => {
+            return if error == "odd number" { 7 } else { 8 };
+        }
+    };
+
+    assert_eq!(demo, Ok(7));
+}
+
+#[test]
+fn result_try_with_skips_the_handler_on_success() {
+    let handled = Cell::new(false);
+    let handled_ref = &handled;
+    let demo = result! {
+        try! {
+            let! value = half(8);
+            return value;
+        } with _error => {
+            do! {
+                handled_ref.set(true);
+                Ok::<(), &str>(())
+            };
+            return 0;
+        }
+    };
+
+    assert_eq!(demo, Ok(4));
+    assert!(!handled.get());
+}
+
+#[test]
+fn result_try_with_supports_return_bang() {
+    let demo = result! {
+        try! {
+            return! half(3);
+        } with _error => {
+            return 5;
+        }
+    };
+
+    assert_eq!(demo, Ok(5));
+}
+
+#[test]
+fn builder_result_try_with_recovers_an_error() {
+    let demo = builder! {
+        ResultBuilder::<&str>::new();
+        try! {
+            let! value = half(3);
+            return value;
+        } with error => {
+            return if error == "odd number" { 7 } else { 8 };
+        }
+    };
+
+    assert_eq!(demo, Ok(7));
 }

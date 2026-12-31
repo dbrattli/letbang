@@ -4,9 +4,12 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::pin::Pin;
 
-use crate::async_ops;
-use crate::builder::DeferredComputation;
-use crate::{Builder, MergeBuilder};
+use crate::builder::{Builder, DeferredComputation, MergeBuilder};
+
+mod ops;
+mod send;
+
+pub use send::{SendAsyncResult, SendAsyncResultBuilder};
 
 /// A boxed future producing a `Result<T, E>`.
 ///
@@ -52,14 +55,14 @@ impl<'a, E: 'a> Builder<'a> for AsyncResultBuilder<'a, E> {
     where
         F: FnOnce(E) -> AsyncResult<'a, T, E> + 'a,
     {
-        Box::pin(async_ops::try_with(computation, f))
+        Box::pin(ops::try_with(computation, f))
     }
 
     fn bind<T: 'a, U: 'a, F>(self, computation: Self::Computation<T>, f: F) -> Self::Computation<U>
     where
         F: FnOnce(T) -> Self::Computation<U> + 'a,
     {
-        Box::pin(async_ops::bind(computation, f))
+        Box::pin(ops::bind(computation, f))
     }
 
     fn return_<T>(self, value: T) -> Self::Computation<T>
@@ -86,7 +89,7 @@ impl<'a, E: 'a> Builder<'a> for AsyncResultBuilder<'a, E> {
         I::Item: 'a,
         F: FnMut(I::Item) -> Self::Computation<()> + 'a,
     {
-        Box::pin(async_ops::for_each(iterable, f))
+        Box::pin(ops::for_each(iterable, f))
     }
 
     fn while_<C, F>(self, condition: C, f: F) -> Self::Computation<()>
@@ -94,7 +97,7 @@ impl<'a, E: 'a> Builder<'a> for AsyncResultBuilder<'a, E> {
         C: FnMut() -> bool + 'a,
         F: FnMut() -> Self::Computation<()> + 'a,
     {
-        Box::pin(async_ops::while_loop(condition, f))
+        Box::pin(ops::while_loop(condition, f))
     }
 }
 
@@ -107,6 +110,6 @@ impl<'a, E: 'a> MergeBuilder<'a> for AsyncResultBuilder<'a, E> {
         left: Self::Computation<T>,
         right: Self::Computation<U>,
     ) -> Self::Computation<(T, U)> {
-        Box::pin(async_ops::merge(left, right))
+        Box::pin(ops::merge(left, right))
     }
 }

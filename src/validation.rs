@@ -2,7 +2,8 @@
 
 use std::marker::PhantomData;
 
-use crate::builder::{Builder, DeferredComputation, MergeBuilder, ResultBuilder};
+use crate::builder::{Builder, DeferredComputation, MergeBuilder};
+use crate::result::ResultBuilder;
 
 /// A validated value, or every error found while validating it.
 pub type Validation<T, E> = Result<T, Vec<E>>;

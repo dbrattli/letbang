@@ -7,7 +7,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::pin::Pin;
 
-use crate::async_ops;
+use super::ops;
 use crate::builder::DeferredComputation;
 
 /// Like `AsyncResult`, but `Send`, as multi-threaded executors require.
@@ -52,7 +52,7 @@ impl<'a, E: 'a> SendAsyncResultBuilder<'a, E> {
     where
         F: FnOnce(T) -> SendAsyncResult<'a, U, E> + Send + 'a,
     {
-        Box::pin(async_ops::bind(computation, f))
+        Box::pin(ops::bind(computation, f))
     }
 
     pub fn return_<T: Send + 'a>(self, value: T) -> SendAsyncResult<'a, T, E> {
@@ -81,7 +81,7 @@ impl<'a, E: 'a> SendAsyncResultBuilder<'a, E> {
     where
         F: FnOnce(E) -> SendAsyncResult<'a, T, E> + Send + 'a,
     {
-        Box::pin(async_ops::try_with(computation, f))
+        Box::pin(ops::try_with(computation, f))
     }
 
     pub fn for_<I, F>(self, iterable: I, f: F) -> SendAsyncResult<'a, (), E>
@@ -91,7 +91,7 @@ impl<'a, E: 'a> SendAsyncResultBuilder<'a, E> {
         I::Item: Send,
         F: FnMut(I::Item) -> SendAsyncResult<'a, (), E> + Send + 'a,
     {
-        Box::pin(async_ops::for_each(iterable, f))
+        Box::pin(ops::for_each(iterable, f))
     }
 
     pub fn while_<C, F>(self, condition: C, f: F) -> SendAsyncResult<'a, (), E>
@@ -99,7 +99,7 @@ impl<'a, E: 'a> SendAsyncResultBuilder<'a, E> {
         C: FnMut() -> bool + Send + 'a,
         F: FnMut() -> SendAsyncResult<'a, (), E> + Send + 'a,
     {
-        Box::pin(async_ops::while_loop(condition, f))
+        Box::pin(ops::while_loop(condition, f))
     }
 
     pub fn merge<T: Send + 'a, U: Send + 'a>(
@@ -107,6 +107,6 @@ impl<'a, E: 'a> SendAsyncResultBuilder<'a, E> {
         left: SendAsyncResult<'a, T, E>,
         right: SendAsyncResult<'a, U, E>,
     ) -> SendAsyncResult<'a, (T, U), E> {
-        Box::pin(async_ops::merge(left, right))
+        Box::pin(ops::merge(left, right))
     }
 }

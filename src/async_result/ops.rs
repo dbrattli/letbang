@@ -7,7 +7,7 @@ use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-pub(crate) async fn bind<T, U, E, C, F, R>(computation: C, f: F) -> Result<U, E>
+pub(super) async fn bind<T, U, E, C, F, R>(computation: C, f: F) -> Result<U, E>
 where
     C: Future<Output = Result<T, E>>,
     F: FnOnce(T) -> R,
@@ -17,7 +17,7 @@ where
     next.await
 }
 
-pub(crate) async fn try_with<T, E, C, F, R>(computation: C, f: F) -> Result<T, E>
+pub(super) async fn try_with<T, E, C, F, R>(computation: C, f: F) -> Result<T, E>
 where
     C: Future<Output = Result<T, E>>,
     F: FnOnce(E) -> R,
@@ -30,7 +30,7 @@ where
     handler.await
 }
 
-pub(crate) async fn for_each<I, E, F, R>(iterable: I, mut f: F) -> Result<(), E>
+pub(super) async fn for_each<I, E, F, R>(iterable: I, mut f: F) -> Result<(), E>
 where
     I: IntoIterator,
     F: FnMut(I::Item) -> R,
@@ -42,7 +42,7 @@ where
     Ok(())
 }
 
-pub(crate) async fn while_loop<E, C, F, R>(mut condition: C, mut f: F) -> Result<(), E>
+pub(super) async fn while_loop<E, C, F, R>(mut condition: C, mut f: F) -> Result<(), E>
 where
     C: FnMut() -> bool,
     F: FnMut() -> R,
@@ -85,7 +85,7 @@ impl<C, T> MergeSide<C, T> {
 /// Runs both computations concurrently, stopping at the first failure.
 ///
 /// The left side is polled first, so its error wins if both are ready.
-pub(crate) async fn merge<T, U, E, L, R>(left: L, right: R) -> Result<(T, U), E>
+pub(super) async fn merge<T, U, E, L, R>(left: L, right: R) -> Result<(T, U), E>
 where
     L: Future<Output = Result<T, E>> + Unpin,
     R: Future<Output = Result<U, E>> + Unpin,
