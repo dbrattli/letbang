@@ -14,10 +14,11 @@ concurrency:
 
 jobs:
   check:
+    name: Check
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust
@@ -29,14 +30,15 @@ jobs:
       - name: Run all checks
         run: just ci
       - name: Check that both crates can be packaged
-        run: cargo package --workspace
+        run: cargo package --workspace --locked
 
   # The version in `rust-version`. The tests need a newer one, for `trybuild`.
   minimum-rust:
+    name: Check with the minimum Rust version
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust

@@ -17,6 +17,7 @@ exclude = [
     "/AGENTS.md",
     "/Justfile",
     "/RELEASING.md",
+    "/SECURITY.md",
     "/scripts",
 ]
 

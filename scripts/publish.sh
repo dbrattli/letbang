@@ -20,7 +20,8 @@ for crate in letbang-macros letbang; do
     if is_published "$crate" "$version"; then
         echo "$crate $version is already published."
     else
-        # Waits until the version is available.
-        cargo publish --locked --package "$crate"
+        # Waits until the version is available. Compiles nothing, since dependencies could
+        # then read the token. Run `cargo package --workspace` first to check the crates.
+        cargo publish --locked --no-verify --package "$crate"
     fi
 done

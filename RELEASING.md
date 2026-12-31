@@ -8,7 +8,7 @@ Both crates always have the same version.
    updates a pull request, which raises the versions and adds to `CHANGELOG.md`.
 2. Squash and merge that pull request when you want to release, and keep its title. The
    commit must start with `chore: release `, which a merge commit does not.
-3. The workflow then runs the tests, publishes `letbang-macros` and `letbang` to
+3. The workflow then runs the tests, without access to secrets, publishes `letbang-macros` and `letbang` to
    crates.io, and creates the tag and GitHub release. If it fails, run it again: it
    skips what is already published.
 
@@ -41,3 +41,6 @@ Run `just shipit` to preview the next release. It needs the .NET SDK.
   publish new crates and updates.
 - In the repository's settings, under Actions and then General, "Allow GitHub Actions to
   create and approve pull requests" must be on.
+- After the first release, replace the token with
+  [trusted publishing](https://crates.io/docs/trusted-publishing), for the workflow
+  `publish.yml` and the environment `crates-io`, and delete the secret.
