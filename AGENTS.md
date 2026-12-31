@@ -18,3 +18,17 @@ detector/configuration problem. Use a typed `esa-ignore` only for a reviewed,
 reasoned exception allowed by project policy. Report any unresolved findings.
 
 Run `just ci` after the analyzer scan to verify the complete workspace.
+
+## Commits
+
+Use [Conventional Commits](https://www.conventionalcommits.org/) for commit
+subjects and pull request titles: `type(scope): description`, where the scope is
+optional. CI checks both.
+
+- **Types:** `feat`, `fix`, `chore`, `docs`, `style`, `refactor`, `perf`, `test`,
+  `ci`, `build`, `revert`.
+- **Breaking changes:** add `!` before the colon, as in `feat!: ...`, and explain
+  how to migrate in a `BREAKING CHANGE:` footer.
+
+Run `just check-commits` before pushing. It checks the commits that are not yet on
+`origin/main`.

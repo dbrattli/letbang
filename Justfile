@@ -29,6 +29,10 @@ doc:
 # Run the full local check suite
 ci: fmt-check check test clippy doc
 
+# Check that commits have Conventional Commits subjects
+check-commits range="origin/main..HEAD":
+    scripts/check-commits.sh {{range}}
+
 # Remove build artifacts
 clean:
     cargo clean
