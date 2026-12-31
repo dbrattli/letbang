@@ -7,6 +7,10 @@ description = "Collect every validation error, or run async steps concurrently, 
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
 readme = "README.md"
+keywords = ["validation", "error-handling", "async", "iterator", "fsharp"]
+categories = ["rust-patterns", "asynchronous"]
+# Only needed to work on the crate, not to use it.
+exclude = ["/.github", "/.gitignore", "/AGENTS.md", "/Justfile", "/scripts"]
 
 [lib]
 name = "letbang"

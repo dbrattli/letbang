@@ -342,6 +342,7 @@ assert_eq!(recovered, Ok(7));
 ## More
 
 - [Design notes][design]: how the macros expand, and how to write a builder.
+- [Changelog][changelog]: what changed in each release.
 - To run all checks when contributing: `just ci`.
 
 ## Credits
@@ -359,6 +360,7 @@ Licensed under the MIT license.
 [fsharp-ce]: https://learn.microsoft.com/en-us/dotnet/fsharp/language-reference/computation-expressions
 [fstoolkit]: https://demystifyfp.gitbook.io/fstoolkit-errorhandling
 [ce-zoo]: https://tomasp.net/academic/papers/computation-zoo/computation-zoo.pdf
+[changelog]: https://github.com/dbrattli/letbang/blob/main/CHANGELOG.md
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
 [fsharp-differences]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#differences-from-f
 [own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder

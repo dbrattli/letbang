@@ -6,6 +6,9 @@ rust-version = "1.85"
 description = "Procedural macros for letbang, F#-style computation expressions for Rust"
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
+readme = "README.md"
+keywords = ["validation", "error-handling", "async", "iterator", "fsharp"]
+categories = ["rust-patterns"]
 
 [lib]
 proc-macro = true
