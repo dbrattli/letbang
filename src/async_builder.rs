@@ -1,11 +1,12 @@
 //! Executor-agnostic asynchronous `Result` computations.
 
-use std::future::Future;
+use std::future::{poll_fn, Future};
 use std::marker::PhantomData;
 use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use crate::builder::DeferredComputation;
-use crate::Builder;
+use crate::{Builder, MergeBuilder};
 
 /// A boxed future producing a `Result<T, E>`.
 ///
@@ -13,6 +14,9 @@ use crate::Builder;
 pub type AsyncResult<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + 'a>>;
 
 /// A builder for asynchronous `Result` computations.
+///
+/// `let!` awaits one computation at a time. Computations joined by `and!` run
+/// concurrently on the current task, and the first failure drops the others.
 pub struct AsyncResultBuilder<'a, E> {
     marker: PhantomData<fn(&'a ()) -> E>,
 }
@@ -111,6 +115,63 @@ impl<'a, E: 'a> Builder<'a> for AsyncResultBuilder<'a, E> {
                 f().await?;
             }
             Ok(())
+        })
+    }
+}
+
+/// One side of a merge, keeping its value until the other side is ready.
+struct MergeSide<'a, T, E> {
+    computation: AsyncResult<'a, T, E>,
+    value: Option<T>,
+}
+
+impl<'a, T, E> MergeSide<'a, T, E> {
+    fn new(computation: AsyncResult<'a, T, E>) -> Self {
+        Self {
+            computation,
+            value: None,
+        }
+    }
+
+    /// Makes progress unless already finished; fails if the computation did.
+    fn advance(&mut self, context: &mut Context<'_>) -> Result<(), E> {
+        if self.value.is_none() {
+            if let Poll::Ready(result) = self.computation.as_mut().poll(context) {
+                self.value = Some(result?);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'a, E: 'a> MergeBuilder<'a> for AsyncResultBuilder<'a, E> {
+    /// Runs both computations concurrently, stopping at the first failure.
+    ///
+    /// The left side is polled first, so its error wins if both are ready.
+    fn merge<T: 'a, U: 'a>(
+        self,
+        left: Self::Computation<T>,
+        right: Self::Computation<U>,
+    ) -> Self::Computation<(T, U)> {
+        Box::pin(async move {
+            // Owned by this block, so an unfinished side is dropped on failure.
+            let mut left = MergeSide::new(left);
+            let mut right = MergeSide::new(right);
+
+            poll_fn(|context| {
+                left.advance(context)?;
+                right.advance(context)?;
+
+                match (left.value.take(), right.value.take()) {
+                    (Some(left), Some(right)) => Poll::Ready(Ok((left, right))),
+                    (left_value, right_value) => {
+                        left.value = left_value;
+                        right.value = right_value;
+                        Poll::Pending
+                    }
+                }
+            })
+            .await
         })
     }
 }

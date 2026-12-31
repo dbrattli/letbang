@@ -39,7 +39,8 @@ source order and cannot refer to each other's bindings. A following `let!` can
 use all of them, and only runs if the whole group succeeded.
 
 `and!` lowers to `MergeBuilder::merge`, a trait separate from `Builder`.
-Of the provided builders only `ValidationBuilder` implements it; using `and!`
+Of the provided builders, `ValidationBuilder` and `AsyncResultBuilder` implement
+it, the latter to [run steps concurrently](#async-result-builder). Using `and!`
 with another builder, or in `result!` and `option!`, is a compile error.
 
 ## Surface syntax
@@ -284,6 +285,24 @@ let computation = builder! {
 
 assert_eq!(block_on(computation), Ok(6));
 ```
+
+Steps joined by `and!` run concurrently instead of one after another:
+
+```rust
+let computation = builder! {
+    AsyncResultBuilder::<&str>::new();
+    let! a = half(8);
+    and! b = half(6);
+    return a + b;
+};
+
+assert_eq!(block_on(computation), Ok(7));
+```
+
+Unlike `ValidationBuilder`, this stops at the first failure: that error is
+returned and the unfinished steps are dropped, which cancels them at their
+current `.await`. If several steps fail in the same poll, the first in source
+order wins. The steps share one task, so they are concurrent but not parallel.
 
 ## Deliberately not implemented yet
 
