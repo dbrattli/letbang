@@ -67,8 +67,8 @@ Larger `and!` groups nest to the right, so `a, b, c` becomes
 the start of the continuation. Loop bodies end in `return_(())`.
 
 `run(delay(body))` lets a builder decide when the block starts. The provided
-builders run the body straight away. For `State` and `Parser`, that only
-constructs a computation, which does its work when it is run.
+builders run the body straight away. For `Parser`, that only constructs a
+computation, which does its work when it is run.
 
 ## Traits or inherent methods
 
@@ -81,10 +81,8 @@ builder can provide its operations in two ways:
   and only the operations you need have to exist. Using a missing one is a
   "no method" error.
 
-If a builder has both, inherent methods win. `ValidationBuilder` uses this: it
-implements the traits, but its inherent `bind` and `merge` also accept a plain
-`Result<T, E>`. A builder whose closures must be `Send` needs inherent methods,
-because the trait cannot require it.
+If a builder has both, inherent methods win. A builder whose closures must be
+`Send` needs inherent methods, because the trait cannot require it.
 
 `and!` is separate from `Builder` so that a builder which cannot combine
 independent steps rejects it, instead of silently running them in sequence.
@@ -142,6 +140,12 @@ assert_eq!(log, ["doubled 1", "doubled 2"]);
   closures.
 - **Continuations run once**, so `bind` can take `FnOnce`. Loop bodies run
   repeatedly, so `for_` and `while_` need `FnMut`.
+
+For builders that implement the traits, see [`state_builder`][state] and
+[`validation_builder`][validation] in the examples.
+
+[state]: ../examples/state_builder.rs
+[validation]: ../examples/validation_builder.rs
 
 ## Open questions
 

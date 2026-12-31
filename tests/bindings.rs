@@ -1,6 +1,6 @@
 //! Plain `let` and type annotations, in both lowering strategies.
 
-use letbang::{builder, option, result, ResultBuilder, State, StateBuilder, ValidationBuilder};
+use letbang::{builder, option, result, Parser, ParserBuilder, ResultBuilder};
 
 fn parse<T: std::str::FromStr>(input: &str) -> Result<T, String> {
     input.parse().map_err(|_| format!("cannot parse {input}"))
@@ -84,31 +84,14 @@ fn plain_let_works_in_loops_and_try() {
 
 #[test]
 fn plain_let_is_as_lazy_as_the_step_it_follows() {
-    let computation = builder! {
-        StateBuilder::<i32>::new();
-        let! state = State::new(|state: i32| (state, state + 1));
-        let doubled = state * 2;
-        return doubled;
+    let parser = builder! {
+        ParserBuilder::new();
+        let! input = Parser::new(|input: &str| Ok((input, "")));
+        let length = input.len();
+        return length;
     };
 
-    assert_eq!(computation.run(5), (10, 6));
-}
-
-#[test]
-fn and_groups_support_annotations_on_any_binding() {
-    let parse_all = |a: &'static str| {
-        builder! {
-            ValidationBuilder::<String>::new();
-            let! a: u8 = parse(a);
-            and! b = parse::<i32>("2");
-            and! c: i64 = parse("3");
-            let sum = i64::from(a) + i64::from(b) + c;
-            return sum;
-        }
-    };
-
-    assert_eq!(parse_all("1"), Ok(6));
-    assert_eq!(parse_all("x"), Err(vec!["cannot parse x".to_owned()]));
+    assert_eq!(parser.parse("abc"), Ok((3, "")));
 }
 
 #[test]

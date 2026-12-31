@@ -1,188 +1,163 @@
 use std::cell::RefCell;
 
-use letbang::{builder, Validation, ValidationBuilder};
+use letbang::{validation, Validation};
 
-#[derive(Debug, PartialEq)]
-struct Signup {
-    name: String,
-    email: String,
-    age: u8,
-}
-
-fn name(input: &str) -> Result<String, &'static str> {
+fn name(input: &str) -> Result<&str, String> {
     if input.is_empty() {
-        Err("name is empty")
+        Err("name is empty".to_owned())
     } else {
-        Ok(input.to_owned())
+        Ok(input)
     }
 }
 
-fn email(input: &str) -> Validation<String, &'static str> {
-    if input.contains('@') {
-        Ok(input.to_owned())
-    } else {
-        Err(vec!["email has no @"])
+fn age(input: &str) -> Result<u8, String> {
+    input.parse().map_err(|_| format!("{input} is not an age"))
+}
+
+fn email(input: &str) -> Validation<&str, String> {
+    let mut errors = Vec::new();
+    if !input.contains('@') {
+        errors.push("email has no @".to_owned());
     }
-}
-
-fn age(input: &str) -> Validation<u8, &'static str> {
-    input.parse().map_err(|_| vec!["age is not a number"])
-}
-
-struct RawSignup {
-    name: &'static str,
-    email: &'static str,
-    age: &'static str,
-}
-
-fn signup(raw: RawSignup) -> Validation<Signup, &'static str> {
-    builder! {
-        ValidationBuilder::new();
-        let! name = name(raw.name);
-        and! email = email(raw.email);
-        and! age = age(raw.age);
-        return Signup { name, email, age };
+    if !input.contains('.') {
+        errors.push("email has no domain".to_owned());
+    }
+    if errors.is_empty() {
+        Ok(input)
+    } else {
+        Err(errors)
     }
 }
 
 #[test]
-fn and_binds_every_value_on_success() {
-    assert_eq!(
-        signup(RawSignup {
-            name: "Ada",
-            email: "ada@example.com",
-            age: "36"
-        }),
-        Ok(Signup {
-            name: "Ada".to_owned(),
-            email: "ada@example.com".to_owned(),
-            age: 36,
-        })
-    );
+fn and_binds_every_value() {
+    let person = validation! {
+        let! name = name("Ada");
+        and! email = email("ada@example.com");
+        and! years: u8 = age("36");
+        let months = u32::from(years) * 12;
+        return (name, email, months);
+    };
+
+    assert_eq!(person, Ok(("Ada", "ada@example.com", 432)));
 }
 
 #[test]
-fn and_accumulates_errors_in_source_order() {
+fn and_collects_single_and_multiple_errors_in_source_order() {
+    let person = validation! {
+        let! name = name("");
+        and! email = email("nope");
+        and! age = age("old");
+        return (name, email, age);
+    };
+
     assert_eq!(
-        signup(RawSignup {
-            name: "",
-            email: "nope",
-            age: "old"
-        }),
+        person,
         Err(vec![
-            "name is empty",
-            "email has no @",
-            "age is not a number"
+            "name is empty".to_owned(),
+            "email has no @".to_owned(),
+            "email has no domain".to_owned(),
+            "old is not an age".to_owned(),
         ])
     );
-    assert_eq!(
-        signup(RawSignup {
-            name: "",
-            email: "ada@example.com",
-            age: "old"
-        }),
-        Err(vec!["name is empty", "age is not a number"])
-    );
 }
 
 #[test]
-fn and_evaluates_computations_in_source_order() {
-    let visited = RefCell::new(Vec::new());
-    let visit = |step: i32| -> Validation<i32, &str> {
-        visited.borrow_mut().push(step);
-        Ok(step)
-    };
-
-    let value = builder! {
-        ValidationBuilder::<&str>::new();
-        let! a = visit(1);
-        and! b = visit(2);
-        and! c = visit(3);
-        return (a, b, c);
-    };
-
-    assert_eq!(value, Ok((1, 2, 3)));
-    assert_eq!(*visited.borrow(), [1, 2, 3]);
-}
-
-#[test]
-fn a_later_let_only_runs_after_the_group_succeeds() {
-    fn should_not_run(_: String) -> Validation<(), &'static str> {
+fn a_failed_group_skips_the_rest() {
+    fn should_not_run(_: &str) -> Result<(), String> {
         panic!("a dependent step ran after a failed group")
     }
 
-    let value = builder! {
-        ValidationBuilder::new();
+    let result = validation! {
         let! name = name("");
-        and! _email = email("nope");
-        let! _registered = should_not_run(name);
+        and! _age = age("old");
+        do! should_not_run(name);
         return ();
     };
 
-    assert_eq!(value, Err(vec!["name is empty", "email has no @"]));
+    assert_eq!(result.unwrap_err().len(), 2);
 }
 
 #[test]
-fn and_supports_patterns_and_loop_bodies() {
-    let value = builder! {
-        ValidationBuilder::new();
-        for! (raw_name, raw_email) in [("Ada", "ada@example.com"), ("", "nope")] {
-            let! _name = name(raw_name);
-            and! _email = email(raw_email);
+fn the_block_borrows_the_variables_it_uses() {
+    let raw_name = String::from("Ada");
+    let raw_ages = vec![String::from("36"), String::from("old")];
+
+    let result = validation! {
+        let! first = name(&raw_name);
+        for! raw_age in &raw_ages {
+            let! _name = name(&raw_name);
+            and! _age = age(raw_age);
         }
-        let! (a, b) = Ok::<_, &str>((1, 2));
-        and! [c, d] = Ok::<_, &str>([3, 4]);
-        return a + b + c + d;
+        return first.len();
     };
 
-    assert_eq!(value, Err(vec!["name is empty", "email has no @"]));
+    assert_eq!(result, Err(vec!["old is not an age".to_owned()]));
+    assert_eq!((raw_name.len(), raw_ages.len()), (3, 2));
 }
 
 #[test]
-fn plain_results_work_in_let_and_do() {
-    fn check(value: i32) -> Result<i32, String> {
-        if value > 0 {
-            Ok(value)
-        } else {
-            Err(format!("{value} is not positive"))
-        }
-    }
-
-    let validate = |value: i32| {
-        builder! {
-            ValidationBuilder::new();
-            let! checked = check(value);
-            do! check(value - 5);
-            return checked;
+fn blocks_can_be_nested() {
+    let contact = |raw_email, raw_age| -> Validation<_, String> {
+        validation! {
+            let! email = email(raw_email);
+            and! age = age(raw_age);
+            return (email, age);
         }
     };
-
-    assert_eq!(validate(6), Ok(6));
-    assert_eq!(validate(0), Err(vec!["0 is not positive".to_owned()]));
-    assert_eq!(validate(3), Err(vec!["-2 is not positive".to_owned()]));
-}
-
-#[test]
-fn nested_validations_are_flattened() {
-    let contact = builder! {
-        ValidationBuilder::<&str>::new();
-        let! email = email("nope");
-        and! age = age("old");
-        return (email, age);
-    };
-    let person = builder! {
-        ValidationBuilder::<&str>::new();
+    let person = validation! {
         let! name = name("");
-        and! contact = contact;
+        and! contact = contact("ada@example.com", "old");
         return (name, contact);
     };
 
     assert_eq!(
         person,
         Err(vec![
-            "name is empty",
-            "email has no @",
-            "age is not a number"
+            "name is empty".to_owned(),
+            "old is not an age".to_owned()
         ])
     );
+}
+
+#[test]
+fn return_bang_accepts_a_plain_result() {
+    let single: Validation<u8, String> = validation! { return! age("old"); };
+    assert_eq!(single, Err(vec!["old is not an age".to_owned()]));
+
+    let several: Validation<&str, String> = validation! { return! email("nope"); };
+    assert_eq!(several.unwrap_err().len(), 2);
+}
+
+#[test]
+fn a_try_handler_receives_every_error() {
+    let recovered: Validation<usize, String> = validation! {
+        try! {
+            let! name = name("");
+            and! age = age("old");
+            return name.len() + usize::from(age);
+        } with errors => {
+            return errors.len();
+        }
+    };
+
+    assert_eq!(recovered, Ok(2));
+}
+
+#[test]
+fn steps_in_a_group_drop_their_temporaries_in_turn() {
+    fn increment(value: &mut i32) -> Result<i32, String> {
+        *value += 1;
+        Ok(*value)
+    }
+
+    let counter = RefCell::new(0);
+    let values = validation! {
+        let! a = increment(&mut counter.borrow_mut());
+        and! b = increment(&mut counter.borrow_mut());
+        and! c = increment(&mut counter.borrow_mut());
+        return [a, b, c];
+    };
+
+    assert_eq!(values, Ok([1, 2, 3]));
 }

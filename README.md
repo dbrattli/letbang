@@ -1,8 +1,9 @@
 # letbang: computation expressions for Rust
 
 `letbang` brings the idea behind F# computation expressions to Rust. You write
-steps in order with `let!`, and the kind of block decides what happens between them:
-collect every error, run steps concurrently, thread state, or parse input.
+steps in order with `let!`, and the kind of block decides what happens between
+them: collect every error, run steps concurrently, parse input, or whatever your
+own builder does.
 
 It is most useful where `?` falls short. `?` stops at the first error, but a
 form should report all of them:
@@ -51,16 +52,11 @@ Four macros need no builder. They expand to ordinary statements:
 | `result!` | `Result<T, E>` | Stops at the first `Err` | No |
 | `option!` | `Option<T>` | Stops at the first `None` | No |
 
-`builder!` starts with a builder, followed by the steps. It is more flexible, but
-has a few more [limitations](#limitations):
-
-| Builder | Each step is a | Behavior | `and!` |
-|---|---|---|---|
-| `StateBuilder` | `State<S, T>` | Threads state through the steps | No |
-| `ParserBuilder` | `Parser<T>` | Threads the remaining input | No |
-
-`ResultBuilder` and `OptionBuilder` match `result!` and `option!`, for code that is
-generic over builders. You can also [write your own builder][own-builder].
+`builder!` starts with a builder, followed by the steps, so you can
+[write your own](#your-own) kind of block. It has a few more
+[limitations](#limitations). The library includes `ParserBuilder`, for
+[parsers](#parsers), and `ResultBuilder` and `OptionBuilder`, which match `result!`
+and `option!` for code that is generic over builders.
 
 ### Validation
 
@@ -77,8 +73,6 @@ Because both forms are accepted, the compiler sometimes needs help:
 - If every step returns a `Validation`, name the error type of the result:
   `let person: Validation<_, &str> = validation! { ... };`.
 - A literal `Ok(1)` as a step needs `Ok::<_, &str>(1)`.
-
-`ValidationBuilder` does the same through `builder!`. Prefer `validation!`.
 
 ### Async
 
@@ -130,23 +124,6 @@ Nothing runs until the future is awaited. Like `async move`, the block takes
 ownership of the variables it uses. Its future is `Send` when everything it holds
 across an `.await` is, so it works with `tokio::spawn`.
 
-### State
-
-Each step takes the current state and returns `(value, new_state)`:
-
-```rust
-use letbang::{builder, State, StateBuilder};
-
-let computation = builder! {
-    StateBuilder::<i32>::new();
-    let! a = State::new(|state: i32| (state + 1, state + 1));
-    let! b = State::new(|state: i32| (state * 2, state * 2));
-    return a + b;
-};
-
-assert_eq!(computation.run(3), (12, 8));
-```
-
 ### Parsers
 
 Each step takes the input and returns `(value, remaining_input)`:
@@ -171,7 +148,20 @@ let parser = builder! {
 assert_eq!(parser.parse("ab!"), Ok((("a", "b"), "!")));
 ```
 
-`State` and `Parser` values are lazy and can be run only once.
+`Parser` values are lazy and can be run only once.
+
+### Your own
+
+A builder is a type with a method for each form that its blocks use. The
+repository has complete examples:
+
+- [`state_builder`][state-example] threads state through the steps, by implementing
+  the `Builder` trait.
+- [`validation_builder`][validation-example] supports `and!`, by implementing
+  `MergeBuilder`.
+
+The [design notes][own-builder] explain which method each form calls, and show a
+smaller builder without the traits.
 
 ## Syntax
 
@@ -247,3 +237,5 @@ Licensed under the MIT license.
 
 [design]: https://github.com/dbrattli/letbang/blob/main/docs/design.md
 [own-builder]: https://github.com/dbrattli/letbang/blob/main/docs/design.md#writing-a-builder
+[state-example]: https://github.com/dbrattli/letbang/blob/main/examples/state_builder.rs
+[validation-example]: https://github.com/dbrattli/letbang/blob/main/examples/validation_builder.rs

@@ -14,7 +14,7 @@ pub type DeferredComputation<'a, C> = Box<dyn FnOnce() -> C + 'a>;
 /// A minimal monadic builder interface.
 ///
 /// `Computation<T>` is the builder's representation of a computation producing
-/// a `T`. The lifetime parameter allows computations such as `State` to capture
+/// a `T`. The lifetime parameter allows lazy computations to capture
 /// borrowed values. Builders are `Copy` so the macro can duplicate them into
 /// nested `move` closures. `Delay` and `Run` provide basic deferred execution.
 pub trait Builder<'a>: Copy {

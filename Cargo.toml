@@ -20,3 +20,12 @@ letbang-macros = { version = "0.1.0", path = "letbang-macros" }
 
 [dev-dependencies]
 futures = "0.3"
+
+# These contain tests of their own, which `cargo test` skips by default.
+[[example]]
+name = "state_builder"
+test = true
+
+[[example]]
+name = "validation_builder"
+test = true

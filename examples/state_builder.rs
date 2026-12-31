@@ -1,9 +1,31 @@
-//! Computations that thread state, and their builder.
+//! Writing a builder: steps that thread state, by implementing `Builder`.
+//!
+//! Run it with `cargo run --example state_builder`.
 
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use crate::builder::{Builder, DeferredComputation};
+use letbang::{builder, Builder, DeferredComputation};
+
+const FIRST_ID: u32 = 7;
+
+/// Returns the next free identifier, and adds one to the state.
+fn next_id<'a>() -> State<'a, u32, u32> {
+    State::new(|id| (id, id + 1))
+}
+
+fn main() {
+    let labels = builder! {
+        StateBuilder::<u32>::new();
+        let! first = next_id();
+        let! second = next_id();
+        return [format!("node-{first}"), format!("node-{second}")];
+    };
+
+    // Nothing has happened yet. Running it supplies the initial state.
+    let (labels, next) = labels.run(FIRST_ID);
+    println!("{labels:?}, next id is {next}");
+}
 
 /// A lazy, single-use state computation.
 ///
@@ -126,5 +148,84 @@ impl<'a, S: 'a> Builder<'a> for StateBuilder<'a, S> {
             }
             ((), state)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn threads_state_through_bindings() {
+        let computation = builder! {
+            StateBuilder::<i32>::new();
+            let! a = State::new(|state: i32| (state + 1, state + 1));
+            let! b = State::new(|state: i32| (state * 2, state * 2));
+            return a + b;
+        };
+
+        assert_eq!(computation.run(3), (12, 8));
+    }
+
+    #[test]
+    fn supports_borrowed_captures() {
+        let label = String::from("value");
+        let computation = builder! {
+            StateBuilder::<i32>::new();
+            let! value = State::new(|state: i32| (state, state));
+            return format!("{label}: {value}");
+        };
+
+        assert_eq!(computation.run(7), ("value: 7".to_string(), 7));
+    }
+
+    #[test]
+    fn for_loop_threads_state() {
+        let computation = builder! {
+            StateBuilder::<i32>::new();
+            for! value in [1, 2, 3] {
+                let! _next = State::new(move |state: i32| (state + value, state + value));
+            }
+            let! total = State::new(|state: i32| (state, state));
+            return total;
+        };
+
+        assert_eq!(computation.run(0), (6, 6));
+    }
+
+    #[test]
+    fn while_loop_threads_state() {
+        let remaining = Cell::new(2);
+        let remaining_ref = &remaining;
+        let computation = builder! {
+            StateBuilder::<i32>::new();
+            while! remaining_ref.get() > 0 {
+                let! _next = State::new(move |state: i32| {
+                    remaining_ref.set(remaining_ref.get() - 1);
+                    (state + 1, state + 1)
+                });
+            }
+            let! total = State::new(|state: i32| (state, state));
+            return total;
+        };
+
+        assert_eq!(computation.run(0), (2, 2));
+    }
+
+    #[test]
+    fn try_with_passes_through_infallible_computation() {
+        let computation = builder! {
+            StateBuilder::<i32>::new();
+            try! {
+                let! value = State::new(|state: i32| (state + 1, state + 1));
+                return value;
+            } with _ => {
+                return 0;
+            }
+        };
+
+        assert_eq!(computation.run(3), (4, 4));
     }
 }
