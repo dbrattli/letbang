@@ -44,6 +44,11 @@ pub trait Builder<'a>: Copy {
     where
         T: 'a;
 
+    /// Finishes with the result of `computation`, for `return!`.
+    fn return_from<T: 'a>(self, computation: Self::Computation<T>) -> Self::Computation<T> {
+        computation
+    }
+
     fn delay<T: 'a, F>(self, f: F) -> Self::Deferred<T>
     where
         F: FnOnce() -> Self::Computation<T> + 'a;

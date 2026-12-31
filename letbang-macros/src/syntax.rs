@@ -107,6 +107,7 @@ pub(crate) enum Statement {
         value: Expr,
     },
     ReturnComputation {
+        keyword: Token![return],
         computation: Expr,
     },
 }
@@ -224,11 +225,14 @@ fn parse_plain(input: ParseStream<'_>) -> syn::Result<Statement> {
 }
 
 fn parse_return_computation(input: ParseStream<'_>) -> syn::Result<Statement> {
-    input.parse::<Token![return]>()?;
+    let keyword = input.parse::<Token![return]>()?;
     input.parse::<Token![!]>()?;
     let computation = parse_embedded(input)?;
     input.parse::<Token![;]>()?;
-    Ok(Statement::ReturnComputation { computation })
+    Ok(Statement::ReturnComputation {
+        keyword,
+        computation,
+    })
 }
 
 fn parse_return(input: ParseStream<'_>) -> syn::Result<Statement> {

@@ -266,7 +266,7 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             let success = kind.success(value);
             quote! { return #success; }
         }
-        Statement::ReturnComputation { computation } => {
+        Statement::ReturnComputation { computation, .. } => {
             let outcome = kind.evaluate(computation);
             quote! { return #outcome; }
         }

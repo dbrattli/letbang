@@ -41,12 +41,48 @@ fn version<'a>() -> Parser<'a, (u32, u32)> {
     }
 }
 
+/// Parses one or more repetitions.
+fn one_or_more<'a, T: 'a>(item: fn() -> Parser<'a, T>) -> Parser<'a, Vec<T>> {
+    builder! {
+        ParserBuilder::new();
+        let! first = item();
+        let! rest = zero_or_more(item);
+        let mut items = vec![first];
+        items.extend(rest);
+        return items;
+    }
+}
+
+/// Parses as many repetitions as there are. Each `yield` is an alternative, tried if
+/// the ones before it fail.
+fn zero_or_more<'a, T: 'a>(item: fn() -> Parser<'a, T>) -> Parser<'a, Vec<T>> {
+    builder! {
+        ParserBuilder::new();
+        yield! one_or_more(item);
+        yield Vec::new();
+    }
+}
+
+/// Parses a number after a dot, such as `.2`.
+fn dotted_number<'a>() -> Parser<'a, u32> {
+    builder! {
+        ParserBuilder::new();
+        do! token(".");
+        return! number();
+    }
+}
+
 fn main() {
     for input in ["v1.2-beta", "v1-2"] {
         match version().parse(input) {
             Ok((version, remaining)) => println!("{input}: {version:?}, then {remaining:?}"),
             Err(error) => println!("{input}: {error}"),
         }
+    }
+
+    match zero_or_more(dotted_number).parse(".1.2.3!") {
+        Ok((numbers, remaining)) => println!("{numbers:?}, then {remaining:?}"),
+        Err(error) => println!("{error}"),
     }
 }
 
@@ -115,6 +151,24 @@ impl<'a> ParserBuilder<'a> {
         Self {
             marker: PhantomData,
         }
+    }
+}
+
+/// Alternatives, which the `Builder` trait does not cover.
+impl<'a> ParserBuilder<'a> {
+    /// `yield value;`
+    fn yield_<T: 'a>(self, value: T) -> Parser<'a, T> {
+        self.return_(value)
+    }
+
+    /// `yield! parser;`
+    fn yield_from<T>(self, parser: Parser<'a, T>) -> Parser<'a, T> {
+        parser
+    }
+
+    /// Tries `second` on the same input if `first` fails.
+    fn combine<T: 'a>(self, first: Parser<'a, T>, second: Parser<'a, T>) -> Parser<'a, T> {
+        Parser::new(move |input| first.parse(input).or_else(|_| second.parse(input)))
     }
 }
 
@@ -219,6 +273,16 @@ mod tests {
     #[test]
     fn steps_consume_input_in_order() {
         assert_eq!(version().parse("v1.20!"), Ok(((1, 20), "!")));
+    }
+
+    #[test]
+    fn alternatives_are_tried_in_order() {
+        let numbers = |input| zero_or_more(dotted_number).parse(input);
+
+        assert_eq!(numbers(".1.2.3!"), Ok((vec![1, 2, 3], "!")));
+        assert_eq!(numbers("!"), Ok((vec![], "!")));
+        assert_eq!(numbers(".1.x"), Ok((vec![1], ".x")));
+        assert!(one_or_more(dotted_number).parse("!").is_err());
     }
 
     #[test]

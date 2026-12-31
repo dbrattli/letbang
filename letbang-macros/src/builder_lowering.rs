@@ -7,7 +7,7 @@ use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::choice::{choose_arm, choose_branch};
 use crate::crate_path::letbang_path;
 use crate::flow::{always_returns, contains_yield, may_return};
-use crate::syntax::{BuilderInput, Scrutinee, Statement};
+use crate::syntax::{AndBinding, Arm, Binding, BuilderInput, Scrutinee, Statement};
 use crate::unit_step::{lower_plain, require_unit};
 
 /// What the statements of a block produce between them.
@@ -163,6 +163,52 @@ fn lower_try_with(
     }
 }
 
+fn lower_bind(
+    binding: &Binding,
+    and_bindings: &[AndBinding],
+    remaining: &[Statement],
+    context: &BuilderContext,
+) -> TokenStream2 {
+    let builder = &context.builder;
+    let value = format_ident!("__ce_value", span = Span::mixed_site());
+    let BindingGroup {
+        computation,
+        declarations,
+    } = merge_group(binding, and_bindings, &value, &|span, left, right| {
+        let builder = context.builder_at(span);
+        quote_spanned! {span=> #builder.merge(#left, #right) }
+    });
+    let rest = lower_builder(remaining, context);
+
+    quote! {
+        #builder.bind(#computation, move |#value| { #declarations #rest })
+    }
+}
+
+fn lower_match(
+    keyword: Span,
+    scrutinee: &Scrutinee,
+    arms: &[Arm],
+    remaining: &[Statement],
+    context: &BuilderContext,
+) -> TokenStream2 {
+    let bodies: Vec<_> = arms.iter().map(|arm| &arm.body[..]).collect();
+    let lower = |matched: &dyn ToTokens| {
+        lower_choice(keyword, &bodies, remaining, context, |bodies| {
+            choose_arm(&matched, arms, bodies)
+        })
+    };
+    match scrutinee {
+        Scrutinee::Value(value) => lower(value),
+        Scrutinee::Step(step) => {
+            let builder = &context.builder;
+            let matched = format_ident!("__ce_matched", span = Span::mixed_site());
+            let chosen = lower(&matched);
+            quote! { #builder.bind(#step, move |#matched| { #chosen }) }
+        }
+    }
+}
+
 fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStream2 {
     let builder = &context.builder;
     let Some((statement, remaining)) = statements.split_first() else {
@@ -178,21 +224,7 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
         Statement::Bind {
             binding,
             and_bindings,
-        } => {
-            let value = format_ident!("__ce_value", span = Span::mixed_site());
-            let BindingGroup {
-                computation,
-                declarations,
-            } = merge_group(binding, and_bindings, &value, &|span, left, right| {
-                let builder = context.builder_at(span);
-                quote_spanned! {span=> #builder.merge(#left, #right) }
-            });
-            let rest = lower_builder(remaining, context);
-
-            quote! {
-                #builder.bind(#computation, move |#value| { #declarations #rest })
-            }
-        }
+        } => lower_bind(binding, and_bindings, remaining, context),
         Statement::Do { computation } => {
             let rest = lower_builder(remaining, context);
             let location = Span::mixed_site().located_at(computation.span());
@@ -229,22 +261,7 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
             keyword,
             scrutinee,
             arms,
-        } => {
-            let bodies: Vec<_> = arms.iter().map(|arm| &arm.body[..]).collect();
-            let lower = |matched: &dyn ToTokens| {
-                lower_choice(keyword.span, &bodies, remaining, context, |bodies| {
-                    choose_arm(&matched, arms, bodies)
-                })
-            };
-            match scrutinee {
-                Scrutinee::Value(value) => lower(value),
-                Scrutinee::Step(step) => {
-                    let matched = format_ident!("__ce_matched", span = Span::mixed_site());
-                    let chosen = lower(&matched);
-                    quote! { #builder.bind(#step, move |#matched| { #chosen }) }
-                }
-            }
-        }
+        } => lower_match(keyword.span, scrutinee, arms, remaining, context),
         Statement::TryWith {
             body,
             pattern,
@@ -263,7 +280,13 @@ fn lower_builder(statements: &[Statement], context: &BuilderContext) -> TokenStr
         Statement::Return { value } => {
             quote! { #builder.return_(#value) }
         }
-        Statement::ReturnComputation { computation } => quote! { #computation },
+        Statement::ReturnComputation {
+            keyword,
+            computation,
+        } => {
+            let builder = context.builder_at(keyword.span);
+            quote_spanned! {keyword.span=> #builder.return_from(#computation) }
+        }
     }
 }
 

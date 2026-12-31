@@ -56,7 +56,7 @@ scope of their own.
 | `let!`, `do!` | `bind(step, continuation)` |
 | `let!` with `and!` | `bind(merge(first, second), continuation)` |
 | `return` | `return_(value)` |
-| `return!` | the expression itself, with no method call |
+| `return!` | `return_from(computation)` |
 | `for!` | `for_(items, body)`, then `bind` |
 | `while!` | `while_(condition, body)`, then `bind` |
 | `try!` | `try_with(delay(protected), handler)` |
@@ -107,6 +107,10 @@ yield 2;                      builder.yield_(2)
                           }))
 ```
 
+What `combine` means is up to the builder. For a parser it can be a choice, where
+the second part is tried if the first fails, as in
+[`parser_builder`](../examples/parser_builder.rs).
+
 There is no trait for these methods, because `Builder` requires loops whose bodies
 produce `()`. [`seq_builder`](../examples/seq_builder.rs) defines them as inherent
 methods.
@@ -132,8 +136,11 @@ builder can provide its operations in two ways:
 - **Implementing `Builder`**, and `MergeBuilder` for `and!`. Code that is generic
   over builders can then use it.
 - **Inherent methods.** These can have stricter or looser bounds than the trait,
-  and only the operations you need have to exist. Using a missing one is a
-  "no method" error.
+  and apart from `delay` and `run`, which every block uses, only the operations
+  you need have to exist. Using a missing one is a "no method" error.
+
+In the trait, `return_from` returns the computation unchanged unless a builder
+overrides it. An inherent builder must define it to allow `return!`.
 
 If a builder has both, inherent methods win. A builder whose closures must be
 `Send` needs inherent methods, because the trait cannot require it.
@@ -166,6 +173,10 @@ impl LogBuilder {
         (value, Vec::new())
     }
 
+    fn return_from<T>(self, computation: Logged<T>) -> Logged<T> {
+        computation
+    }
+
     fn delay<T, F: FnOnce() -> Logged<T>>(self, body: F) -> F {
         body
     }
@@ -183,11 +194,11 @@ let (value, log) = builder! {
     LogBuilder;
     let! a = double(1);
     let! b = double(a);
-    return a + b;
+    return! double(a + b);
 };
 
-assert_eq!(value, 6);
-assert_eq!(log, ["doubled 1", "doubled 2"]);
+assert_eq!(value, 12);
+assert_eq!(log, ["doubled 1", "doubled 2", "doubled 6"]);
 ```
 
 - **`Copy` is required**, because the macro uses the builder inside nested `move`
@@ -201,6 +212,23 @@ For builders that implement the traits, see [`parser_builder`][parser],
 [parser]: ../examples/parser_builder.rs
 [state]: ../examples/state_builder.rs
 [validation]: ../examples/validation_builder.rs
+
+## Differences from F#
+
+[The F# Computation Expression Zoo][ce-zoo] describes the translation that F#
+uses. `builder!` differs from it in a few ways:
+
+- **`return` ends the block.** In F#, a parser can `return` several alternatives
+  and `Combine` them. Here, use `yield` and `yield!` for that.
+- **Blocks without `yield` use `bind` and `return_(())`**, where F# uses `Combine` and
+  `Zero`. For monads, these are equivalent.
+- **`and!` always needs `bind`.** There is no `Map` for builders that have `merge` but
+  no `bind`, such as forms whose structure is known before they run.
+- **`delay` and `run` are required.** F# leaves them out if a builder lacks them.
+- **`while!` takes an ordinary `bool`**, like `while` in F#, where `while!` takes a
+  computation of one. `for!` is `for` in F#.
+
+[ce-zoo]: https://tomasp.net/academic/papers/computation-zoo/computation-zoo.pdf
 
 ## Open questions
 
