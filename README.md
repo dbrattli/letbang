@@ -1,4 +1,4 @@
-# letbang computational expressions spike
+# letbang: computation expressions for Rust
 
 This repository is a small proof of concept for an idiomatic Rust DSL inspired
 by F# computational expressions. It does **not** attempt to accept F# source

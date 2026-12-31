@@ -2,7 +2,7 @@
 name = "letbang"
 version = "0.1.0"
 edition = "2021"
-description = "A spike for computational expressions in Rust"
+description = "F#-style computation expressions for Rust, with error-accumulating validation and concurrent async"
 repository = "https://github.com/dbrattli/letbang"
 license = "MIT"
 readme = "README.md"
