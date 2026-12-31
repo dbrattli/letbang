@@ -8,7 +8,7 @@ It is most useful where `?` falls short. `?` stops at the first error, but a
 form should report all of them:
 
 ```rust
-use letbang::{builder, ValidationBuilder};
+use letbang::validation;
 
 fn name(input: &str) -> Result<String, &'static str> {
     if input.is_empty() {
@@ -22,8 +22,7 @@ fn age(input: &str) -> Result<u8, &'static str> {
     input.parse().map_err(|_| "age is not a number")
 }
 
-let person = builder! {
-    ValidationBuilder::new();
+let person = validation! {
     let! name = name("");
     and! age = age("old");
     return (name, age);
@@ -43,10 +42,11 @@ cargo add letbang
 
 ## Blocks
 
-Three macros need no builder. They expand to ordinary statements:
+Four macros need no builder. They expand to ordinary statements:
 
 | Macro | Each step is a | Behavior | `and!` |
 |---|---|---|---|
+| `validation!` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
 | `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
 | `result!` | `Result<T, E>` | Stops at the first `Err` | No |
 | `option!` | `Option<T>` | Stops at the first `None` | No |
@@ -56,7 +56,6 @@ has a few more [limitations](#limitations):
 
 | Builder | Each step is a | Behavior | `and!` |
 |---|---|---|---|
-| `ValidationBuilder` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
 | `StateBuilder` | `State<S, T>` | Threads state through the steps | No |
 | `ParserBuilder` | `Parser<T>` | Threads the remaining input | No |
 
@@ -65,9 +64,9 @@ generic over builders. You can also [write your own builder][own-builder].
 
 ### Validation
 
-Steps joined by `and!` are all checked, and their errors are collected in source
-order. They cannot use each other's values. A later `let!` can use all of them,
-and only runs if they all succeeded.
+In a `validation!` block, steps joined by `and!` are all checked, and their errors
+are collected in source order. They cannot use each other's values. A later `let!`
+can use all of them, and only runs if they all succeeded.
 
 The block produces a `Validation<T, E>`, an alias for `Result<T, Vec<E>>`. Steps
 can return that or a plain `Result<T, E>`, so ordinary functions work unchanged
@@ -75,9 +74,11 @@ and validations can be nested.
 
 Because both forms are accepted, the compiler sometimes needs help:
 
-- If every step returns a `Validation`, name the error type:
-  `ValidationBuilder::<&str>::new()`.
+- If every step returns a `Validation`, name the error type of the result:
+  `let person: Validation<_, &str> = validation! { ... };`.
 - A literal `Ok(1)` as a step needs `Ok::<_, &str>(1)`.
+
+`ValidationBuilder` does the same through `builder!`. Prefer `validation!`.
 
 ### Async
 
@@ -231,7 +232,8 @@ assert_eq!(recovered, Ok(7));
 - **Borrowing in `builder!`:** the rest of the block is a closure, so a lazy step
   cannot borrow a value from an earlier step, and a variable used inside a loop
   cannot be used again after it, unless it is `Copy` or a reference.
-- **Validation:** `return!` needs a `Validation`, not a plain `Result`.
+- **Validation in loops:** a failure stops the loop, so later items are not
+  checked.
 - **Parsers:** `ParseError` holds only a message, without a source position.
 - **F# features:** `yield`, `use!`, `try`/`finally`, and custom operations are not
   implemented.

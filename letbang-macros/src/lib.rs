@@ -20,6 +20,16 @@ pub fn option(input: TokenStream) -> TokenStream {
     direct_lowering::expand_direct(body, direct_lowering::DirectKind::Option).into()
 }
 
+/// Validates in steps, collecting every error of those joined by `and!`.
+///
+/// Steps can be a `Result<T, E>` or a `Validation<T, E>`, and the block is a
+/// `Validation<T, E>`. A failure stops the block once its group is done.
+#[proc_macro]
+pub fn validation(input: TokenStream) -> TokenStream {
+    let body = parse_macro_input!(input as syntax::CeBody);
+    direct_lowering::expand_direct(body, direct_lowering::DirectKind::Validation).into()
+}
+
 /// Runs asynchronous steps in order, as a future of a `Result`.
 ///
 /// Steps can be any futures of a `Result`. Those joined by `and!` run

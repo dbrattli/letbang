@@ -1,6 +1,6 @@
 //! Reports every invalid field at once: `cargo run --example validation`.
 
-use letbang::{builder, ValidationBuilder};
+use letbang::validation;
 
 fn name(input: &str) -> Result<String, &'static str> {
     if input.is_empty() {
@@ -16,8 +16,7 @@ fn age(input: &str) -> Result<u8, &'static str> {
 
 fn main() {
     for (raw_name, raw_age) in [("Ada", "36"), ("", "old")] {
-        let person = builder! {
-            ValidationBuilder::new();
+        let person = validation! {
             let! name = name(raw_name);
             and! age = age(raw_age);
             return (name, age);

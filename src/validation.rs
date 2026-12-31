@@ -10,8 +10,8 @@ pub type Validation<T, E> = Result<T, Vec<E>>;
 
 /// An error, or list of errors, that a validation collecting `E` can absorb.
 ///
-/// This is what lets `let!`, `and!`, and `do!` accept both `Result<T, E>` and
-/// `Validation<T, E>` in a `ValidationBuilder` block.
+/// This is what lets the steps of a `validation!` or `ValidationBuilder` block be
+/// either a `Result<T, E>` or a `Validation<T, E>`.
 #[diagnostic::on_unimplemented(
     message = "a validation collecting `{E}` errors cannot absorb `{Self}`",
     label = "expected an error of type `{E}` or `Vec<{E}>`",
@@ -30,6 +30,29 @@ impl<E> IntoErrors<E> for E {
 impl<E> IntoErrors<E> for Vec<E> {
     fn into_errors(self) -> Vec<E> {
         self
+    }
+}
+
+/// Converts a step's outcome, which may have a single error.
+pub fn into_validation<T, X, E>(result: Result<T, X>) -> Validation<T, E>
+where
+    X: IntoErrors<E>,
+{
+    result.map_err(X::into_errors)
+}
+
+/// Combines two validations, with the errors of `left` first.
+pub fn merge_validations<T, U, E>(
+    left: Validation<T, E>,
+    right: Validation<U, E>,
+) -> Validation<(T, U), E> {
+    match (left, right) {
+        (Ok(left), Ok(right)) => Ok((left, right)),
+        (Err(mut errors), Err(more)) => {
+            errors.extend(more);
+            Err(errors)
+        }
+        (Err(errors), Ok(_)) | (Ok(_), Err(errors)) => Err(errors),
     }
 }
 
@@ -68,7 +91,7 @@ impl<E> ValidationBuilder<E> {
         X: IntoErrors<E>,
         F: FnOnce(T) -> Validation<U, E>,
     {
-        computation.map_err(X::into_errors).and_then(f)
+        into_validation(computation).and_then(f)
     }
 
     /// Like `MergeBuilder::merge`, but either side may have a single error.
@@ -77,16 +100,7 @@ impl<E> ValidationBuilder<E> {
         X: IntoErrors<E>,
         Y: IntoErrors<E>,
     {
-        match (left, right) {
-            (Ok(left), Ok(right)) => Ok((left, right)),
-            (Err(left), Err(right)) => {
-                let mut errors = left.into_errors();
-                errors.extend(right.into_errors());
-                Err(errors)
-            }
-            (Err(left), Ok(_)) => Err(left.into_errors()),
-            (Ok(_), Err(right)) => Err(right.into_errors()),
-        }
+        merge_validations(into_validation(left), into_validation(right))
     }
 
     /// Everything except `merge` behaves like a `Result` with a `Vec` of errors.

@@ -8,51 +8,58 @@ use quote::{format_ident, quote, quote_spanned, ToTokens};
 use syn::spanned::Spanned;
 use syn::{Expr, Pat};
 
-use crate::binding_group::{declare, merge_group};
+use crate::binding_group::{declare, merge_group, BindingGroup};
 use crate::crate_path::letbang_path;
 use crate::syntax::{AndBinding, Binding, CeBody, Statement};
 
 const UNSUPPORTED_AND: &str = "`and!` is not supported by `result!` or `option!`, which stop at \
-the first failure; use `async_result!` to run steps concurrently, or `builder!` with \
-`ValidationBuilder` to accumulate errors";
+the first failure; use `validation!` to accumulate errors, or `async_result!` to run steps \
+concurrently";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DirectKind {
     Result,
     Option,
     AsyncResult,
+    Validation,
 }
 
 impl DirectKind {
     fn success(self, value: &impl ToTokens) -> TokenStream2 {
         match self {
-            Self::Result | Self::AsyncResult => quote! { ::core::result::Result::Ok(#value) },
             Self::Option => quote! { ::core::option::Option::Some(#value) },
-        }
-    }
-
-    /// The step's own `Result` or `Option`.
-    fn evaluate(self, computation: &impl ToTokens) -> TokenStream2 {
-        match self {
-            Self::Result | Self::Option => quote!(#computation),
-            // Spanned so that a step which is not a future is reported there.
-            Self::AsyncResult => {
-                let span = Span::mixed_site().located_at(computation.span());
-                quote_spanned! {span=> (#computation).await }
+            Self::Result | Self::AsyncResult | Self::Validation => {
+                quote! { ::core::result::Result::Ok(#value) }
             }
         }
     }
 
-    /// The step's value, or an exit from the block if it failed.
-    fn unwrap(self, computation: &impl ToTokens) -> TokenStream2 {
-        let outcome = self.evaluate(computation);
-        // Located at the step, so that type errors are reported there.
-        let span = Span::mixed_site().located_at(computation.span());
+    /// Turns a step into the `Result` or `Option` that this kind of block uses.
+    fn evaluate(self, step: &impl ToTokens) -> TokenStream2 {
+        let span = located_at(step);
+        match self {
+            Self::Result | Self::Option => quote!(#step),
+            Self::AsyncResult => quote_spanned! {span=> (#step).await },
+            Self::Validation => {
+                let crate_path = letbang_path();
+                quote_spanned! {span=> #crate_path::__private::into_validation(#step) }
+            }
+        }
+    }
+
+    /// The value of an evaluated step, or an exit from the block if it failed.
+    fn unwrap(self, outcome: &TokenStream2, span: Span) -> TokenStream2 {
         let value = format_ident!("__ce_value", span = span);
         let error = format_ident!("__ce_error", span = span);
 
         match self {
-            Self::Result | Self::AsyncResult => quote_spanned! {span=>
+            Self::Option => quote_spanned! {span=>
+                match #outcome {
+                    ::core::option::Option::Some(#value) => #value,
+                    ::core::option::Option::None => return ::core::option::Option::None,
+                }
+            },
+            Self::Result | Self::AsyncResult | Self::Validation => quote_spanned! {span=>
                 match #outcome {
                     ::core::result::Result::Ok(#value) => #value,
                     ::core::result::Result::Err(#error) => {
@@ -60,13 +67,11 @@ impl DirectKind {
                     }
                 }
             },
-            Self::Option => quote_spanned! {span=>
-                match #outcome {
-                    ::core::option::Option::Some(#value) => #value,
-                    ::core::option::Option::None => return ::core::option::Option::None,
-                }
-            },
         }
+    }
+
+    fn run_step(self, step: &impl ToTokens) -> TokenStream2 {
+        self.unwrap(&self.evaluate(step), located_at(step))
     }
 
     /// Runs `body` in a scope of its own, which its exits do not leave.
@@ -75,29 +80,93 @@ impl DirectKind {
             Self::Result => quote! { (|| -> ::core::result::Result<_, _> { #body })() },
             Self::Option => quote! { (|| -> ::core::option::Option<_> { #body })() },
             Self::AsyncResult => quote! { async { #body }.await },
+            Self::Validation => quote! {
+                (|| -> ::core::result::Result<_, ::std::vec::Vec<_>> { #body })()
+            },
         }
     }
 }
 
+/// The span of generated code that reports its errors at `step`.
+fn located_at(step: &impl ToTokens) -> Span {
+    Span::mixed_site().located_at(step.span())
+}
+
 fn lower_bind(binding: &Binding, and_bindings: &[AndBinding], kind: DirectKind) -> TokenStream2 {
     let Some(first) = and_bindings.first() else {
-        return declare(binding, &kind.unwrap(&binding.expression));
+        return declare(binding, &kind.run_step(&binding.expression));
     };
-    if kind != DirectKind::AsyncResult {
-        return syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error();
+    match kind {
+        DirectKind::Result | DirectKind::Option => {
+            syn::Error::new(first.keyword.span(), UNSUPPORTED_AND).to_compile_error()
+        }
+        DirectKind::AsyncResult => lower_concurrent_group(binding, and_bindings),
+        DirectKind::Validation => lower_validation_group(binding, and_bindings),
     }
+}
 
+fn lower_concurrent_group(binding: &Binding, and_bindings: &[AndBinding]) -> TokenStream2 {
     let crate_path = letbang_path();
     let value = format_ident!("__ce_merged", span = Span::mixed_site());
-    let group = merge_group(binding, and_bindings, &value, &|span, left, right| {
-        quote_spanned! {span=> #crate_path::__private::merge(#left, #right) }
+    let BindingGroup {
+        computation,
+        declarations,
+    } = merge_group(binding, and_bindings, &value, &|span, left, right| {
+        quote_spanned! {span=> #crate_path::__private::merge_futures(#left, #right) }
     });
-    let merged = kind.unwrap(&group.computation);
-    let declarations = group.declarations;
+    let merged = DirectKind::AsyncResult.run_step(&computation);
+
     quote! {
         let #value = #merged;
         #declarations
     }
+}
+
+/// Runs every step before looking at any outcome, then merges the outcomes.
+fn lower_validation_group(binding: &Binding, and_bindings: &[AndBinding]) -> TokenStream2 {
+    let crate_path = letbang_path();
+    let (first_step, binding) = run_ahead(binding, 0);
+    let (steps, and_bindings): (Vec<_>, Vec<_>) = and_bindings
+        .iter()
+        .zip(1..)
+        .map(|(and_binding, index)| {
+            let keyword = and_binding.keyword.clone();
+            let (step, binding) = run_ahead(&and_binding.binding, index);
+            (step, AndBinding { keyword, binding })
+        })
+        .unzip();
+    let value = format_ident!("__ce_merged", span = Span::mixed_site());
+    let BindingGroup {
+        computation,
+        declarations,
+    } = merge_group(&binding, &and_bindings, &value, &|span, left, right| {
+        quote_spanned! {span=> #crate_path::__private::merge_validations(#left, #right) }
+    });
+    let merged = DirectKind::Validation.unwrap(&computation, Span::mixed_site());
+
+    quote! {
+        #first_step
+        #(#steps)*
+        let #value = #merged;
+        #declarations
+    }
+}
+
+/// A statement that runs a validation step, and a binding to its outcome.
+///
+/// A statement for each step drops its temporaries before the next one runs.
+fn run_ahead(binding: &Binding, index: usize) -> (TokenStream2, Binding) {
+    let outcome = format_ident!(
+        "__ce_outcome_{index}",
+        span = located_at(&binding.expression)
+    );
+    let evaluated = DirectKind::Validation.evaluate(&binding.expression);
+    let binding = Binding {
+        pattern: binding.pattern.clone(),
+        annotation: binding.annotation.clone(),
+        expression: syn::parse_quote!(#outcome),
+    };
+    (quote! { let #outcome = #evaluated; }, binding)
 }
 
 fn lower_try_with(
@@ -112,7 +181,7 @@ fn lower_try_with(
     let error = format_ident!("__ce_error", span = Span::mixed_site());
     let success = kind.success(&quote!(_));
     let (failure, reason) = match kind {
-        DirectKind::Result | DirectKind::AsyncResult => (
+        DirectKind::Result | DirectKind::AsyncResult | DirectKind::Validation => (
             quote! { ::core::result::Result::Err(#error) },
             quote!(#error),
         ),
@@ -139,7 +208,7 @@ fn lower_statement(statement: &Statement, kind: DirectKind) -> TokenStream2 {
             and_bindings,
         } => lower_bind(binding, and_bindings, kind),
         Statement::Do { computation } => {
-            let value = kind.unwrap(computation);
+            let value = kind.run_step(computation);
             quote! { let _ = #value; }
         }
         Statement::While { condition, body } => {
@@ -183,7 +252,7 @@ pub(crate) fn expand_direct(body: CeBody, kind: DirectKind) -> TokenStream2 {
     let body = lower_statements(&body.statements, kind);
 
     match kind {
-        DirectKind::Result | DirectKind::Option => kind.scope(body),
+        DirectKind::Result | DirectKind::Option | DirectKind::Validation => kind.scope(body),
         // `move`, so that the future can outlive the function creating it.
         DirectKind::AsyncResult => quote! { async move { #body } },
     }
