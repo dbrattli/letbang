@@ -45,9 +45,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Only new commits are checked, since older ones do not follow the convention.
+      # After a force push the old commit may be gone, so all commits are checked.
       - name: Check commit subjects
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: scripts/check-commits.sh "$BASE..$HEAD"
+        run: |
+          if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            scripts/check-commits.sh "$BASE..$HEAD"
+          else
+            scripts/check-commits.sh "$HEAD"
+          fi
