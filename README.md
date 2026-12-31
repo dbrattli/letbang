@@ -1,12 +1,12 @@
-# letbang: computation expressions for Rust
+# letbang: an error handling and validation DSL for Rust
 
-`letbang` brings the idea behind F# computation expressions to Rust. You write
-steps in order with `let!`, and the kind of block decides what happens between
-them: collect every error, run steps concurrently, or whatever your own builder
-does.
+`letbang` helps where `?` falls short: when you want every error and not only the
+first, or need to run async steps concurrently. You write steps in order with `let!`,
+join independent ones with `and!`, and the kind of block decides how failures are
+handled. The idea comes from F# computation expressions, and you can also
+[write your own](#your-own) kind of block.
 
-It is most useful where `?` falls short. `?` stops at the first error, but a
-form should report all of them:
+For example, `?` stops at the first error, but a form should report all of them:
 
 ```rust
 use letbang::validation;
