@@ -17,7 +17,7 @@ proc-macro = true
 proc-macro-crate = "3"
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "3", features = ["full", "visit"] }
 
 # For the examples in the documentation. Without a version, since `letbang` depends on
 # this crate: Cargo then leaves it out when publishing.
