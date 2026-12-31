@@ -244,3 +244,28 @@ fn a_failure_stops_the_loop() {
     assert_eq!(block_on(computation), Err("stop"));
     assert_eq!(visited.get(), 2);
 }
+
+#[test]
+fn a_group_is_not_much_larger_than_its_steps() {
+    async fn step(value: u8) -> Result<u8, String> {
+        let buffer = [value; 256];
+        ready(()).await;
+        Ok(buffer[0])
+    }
+
+    let steps = size_of_val(&step(0)) * 8;
+    let group = async_result! {
+        let! a = step(1);
+        and! b = step(1);
+        and! c = step(1);
+        and! d = step(1);
+        and! e = step(1);
+        and! f = step(1);
+        and! g = step(1);
+        and! h = step(1);
+        return a + b + c + d + e + f + g + h;
+    };
+
+    assert!(size_of_val(&group) < steps * 2);
+    assert_eq!(block_on(group), Ok(8));
+}

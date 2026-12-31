@@ -18,6 +18,7 @@ resolver = "2"
 [dependencies]
 # Exact, because the macros generate calls to functions in this crate.
 letbang-macros = { version = "=0.1.0", path = "letbang-macros" }
+pin-project-lite = "0.2"
 
 [dev-dependencies]
 futures = "0.3"
