@@ -48,6 +48,10 @@ name = "seq_builder"
 test = true
 
 [[example]]
+name = "signup"
+test = true
+
+[[example]]
 name = "state_builder"
 test = true
 
