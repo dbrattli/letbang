@@ -69,6 +69,7 @@ impl<C: Future> Side<C, C::Output> {
 }
 
 /// Takes both outputs, once both are there.
+#[cfg(feature = "macros")]
 pub(crate) fn take_both<A, B>(left: &mut Option<A>, right: &mut Option<B>) -> Poll<(A, B)> {
     match (left.take(), right.take()) {
         (Some(left), Some(right)) => Poll::Ready((left, right)),

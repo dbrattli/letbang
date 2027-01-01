@@ -43,6 +43,14 @@ cargo add letbang
 
 It needs Rust 1.85 or later.
 
+The macros are a default feature. If you only need the functions for validation, such as
+[`validate_all`](#validation) and [`at`](#naming-the-field), leave the macros out to avoid
+most dependencies:
+
+```sh
+cargo add letbang --no-default-features
+```
+
 ## Blocks
 
 Six macros need no builder. Five of them handle failures, and expand to ordinary
