@@ -44,4 +44,6 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install 1.85.0 --profile minimal
       - name: Check the library
-        run: cargo +1.85.0 check -p letbang --lib
+        run: |
+          cargo +1.85.0 check -p letbang --lib
+          cargo +1.85.0 check -p letbang --lib --no-default-features

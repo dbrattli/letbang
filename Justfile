@@ -22,12 +22,16 @@ test:
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Run Clippy on the library without the macros
+clippy-no-macros:
+    cargo clippy -p letbang --lib --no-default-features -- -D warnings
+
 # Build API documentation
 doc:
     cargo doc --workspace --no-deps
 
 # Run the full local check suite
-ci: fmt-check check test clippy doc
+ci: fmt-check check test clippy clippy-no-macros doc
 
 # Check that commits have Conventional Commits subjects
 check-commits range="origin/main..HEAD":

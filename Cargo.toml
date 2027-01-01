@@ -29,9 +29,14 @@ path = "src/lib.rs"
 members = ["letbang-macros", "tests/renamed"]
 resolver = "2"
 
+[features]
+default = ["macros"]
+# The macros. Without them, only functions such as `validate_all` and `at` remain.
+macros = ["dep:letbang-macros"]
+
 [dependencies]
 # Exact, because the macros generate calls to functions in this crate.
-letbang-macros = { version = "=0.2.0", path = "letbang-macros" }
+letbang-macros = { version = "=0.2.0", path = "letbang-macros", optional = true }
 pin-project-lite = "0.2"
 
 [dev-dependencies]
