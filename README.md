@@ -197,6 +197,9 @@ match errors with the fields of a form. For an error about the input as a whole,
 two passwords that differ, use `Located::whole`. An asynchronous check is wrapped as in
 `async { at("name", free_name(name).await) }`.
 
+Since `at` and `within` return a `Validation`, a block where every step uses them needs its
+error type named, as the signature of `post` does.
+
 ### Async
 
 `async_result!` runs asynchronous steps in order, or concurrently with `and!`.

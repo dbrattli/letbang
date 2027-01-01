@@ -33,7 +33,15 @@ impl From<usize> for PathSegment {
     }
 }
 
+/// Whether a field can be shown as it is, without looking like several segments.
+fn is_plain(field: &str) -> bool {
+    !field.is_empty() && !field.contains(['.', '[', ']'])
+}
+
 /// Where in the input an error is, shown as in `address.lines[2]`.
+///
+/// A field that is empty or contains `.`, `[`, or `]` is quoted, as in
+/// `address["zip.code"]`, so that different paths never look the same.
 ///
 /// An empty path is the input as a whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -57,6 +65,7 @@ impl Display for ErrorPath {
         for (position, segment) in self.segments.iter().enumerate() {
             match segment {
                 PathSegment::Index(index) => write!(formatter, "[{index}]")?,
+                PathSegment::Field(field) if !is_plain(field) => write!(formatter, "[{field:?}]")?,
                 PathSegment::Field(field) if position == 0 => formatter.write_str(field)?,
                 PathSegment::Field(field) => write!(formatter, ".{field}")?,
             }
@@ -119,6 +128,21 @@ impl<E: Error> Error for Located<E> {
 ///
 /// assert_eq!(age.unwrap_err()[0].to_string(), "age: invalid digit found in string");
 /// ```
+///
+/// If the check returns a `Validation`, the compiler needs to know the type of the
+/// result, usually from the signature of the function that returns it:
+///
+/// ```
+/// use letbang::{at, Located, Validation};
+///
+/// fn password(input: &str) -> Validation<&str, String> {
+///     Err(vec![format!("{input} is too short"), format!("{input} has no digit")])
+/// }
+///
+/// let located: Validation<_, Located<String>> = at("password", password("abc"));
+///
+/// assert_eq!(located.unwrap_err().len(), 2);
+/// ```
 pub fn at<T, X, E>(
     segment: impl Into<PathSegment>,
     outcome: Result<T, X>,
@@ -126,14 +150,15 @@ pub fn at<T, X, E>(
 where
     X: IntoErrors<E>,
 {
-    let located =
+    let located: Validation<T, Located<E>> =
         into_validation(outcome).map_err(|errors| errors.into_iter().map(Located::whole).collect());
     within(segment, located)
 }
 
 /// Adds a field or item in front of the paths of errors that already have one.
 ///
-/// This is for the parts of a larger input, such as a list or a nested structure:
+/// This is for the parts of a larger input, such as a list or a nested structure.
+/// `outcome` can be a `Result<T, Located<E>>` or a `Validation<T, Located<E>>`.
 ///
 /// ```
 /// use letbang::{at, validate_all, within};
@@ -143,11 +168,14 @@ where
 ///
 /// assert_eq!(ages.unwrap_err()[0].to_string(), "ages[1]: invalid digit found in string");
 /// ```
-pub fn within<T, E>(
+pub fn within<T, X, E>(
     segment: impl Into<PathSegment>,
-    outcome: Validation<T, Located<E>>,
-) -> Validation<T, Located<E>> {
-    outcome.map_err(|errors| {
+    outcome: Result<T, X>,
+) -> Validation<T, Located<E>>
+where
+    X: IntoErrors<Located<E>>,
+{
+    into_validation(outcome).map_err(|errors| {
         let segment = segment.into();
         let errors = errors.into_iter();
         errors.map(|error| error.within(segment.clone())).collect()

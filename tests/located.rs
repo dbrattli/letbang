@@ -120,3 +120,36 @@ fn a_located_error_is_an_error_without_repeating_itself() {
     assert_eq!(error.to_string(), "age: invalid digit found in string");
     assert!(error.source().is_none());
 }
+
+#[test]
+fn within_accepts_a_single_located_error() {
+    fn matching([first, second]: [&str; 2]) -> Result<(), Located<String>> {
+        if first == second {
+            Ok(())
+        } else {
+            Err(Located::whole("does not match".to_owned()))
+        }
+    }
+
+    assert_eq!(within("password", matching(["a", "a"])), Ok(()));
+    assert_eq!(
+        messages(within("password", matching(["a", "b"]))),
+        ["password: does not match"]
+    );
+}
+
+#[test]
+fn different_paths_are_shown_differently() {
+    let fields = |[outer, inner]: [&'static str; 2]| {
+        let errors = within(outer, at(inner, required(""))).unwrap_err();
+        errors[0].path.to_string()
+    };
+    let field = |name: &'static str| at(name, required("")).unwrap_err()[0].path.to_string();
+
+    assert_eq!(fields(["user", "name"]), "user.name");
+    assert_eq!(field("user.name"), r#"["user.name"]"#);
+    assert_eq!(field("items[0]"), r#"["items[0]"]"#);
+    assert_eq!(fields(["user", "first.name"]), r#"user["first.name"]"#);
+    assert_eq!(fields(["user.name", "first"]), r#"["user.name"].first"#);
+    assert_eq!(field(""), r#"[""]"#);
+}
