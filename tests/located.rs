@@ -153,3 +153,12 @@ fn different_paths_are_shown_differently() {
     assert_eq!(fields(["user.name", "first"]), r#"["user.name"].first"#);
     assert_eq!(field(""), r#"[""]"#);
 }
+
+#[test]
+fn fields_can_be_named_at_run_time() {
+    let input = [("first".to_owned(), "a"), ("second".to_owned(), "")];
+    let outcome: Validation<Vec<_>, Located<String>> =
+        validate_all(&input, |(key, value)| at(key, required(value)));
+
+    assert_eq!(messages(outcome), ["second: is empty"]);
+}
