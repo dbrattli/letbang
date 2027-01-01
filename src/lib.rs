@@ -16,7 +16,10 @@ pub use letbang_macros::{
 };
 pub use option::OptionBuilder;
 pub use result::ResultBuilder;
-pub use validation::{validate_all, validate_all_async, IntoErrors, Validation};
+pub use validation::{
+    at, validate_all, validate_all_async, within, ErrorPath, IntoErrors, Located, PathSegment,
+    Validation,
+};
 
 /// Functions that macro-generated code calls. Not part of the public API.
 #[doc(hidden)]
