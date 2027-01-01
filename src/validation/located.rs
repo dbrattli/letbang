@@ -1,6 +1,5 @@
 //! Errors that know which part of the input they are about.
 
-use std::borrow::Cow;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
@@ -10,20 +9,26 @@ use super::{into_validation, IntoErrors, Validation};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PathSegment {
     /// The name of a field.
-    Field(Cow<'static, str>),
+    Field(String),
     /// The position of an item, counted from 0.
     Index(usize),
 }
 
-impl From<&'static str> for PathSegment {
-    fn from(field: &'static str) -> Self {
-        Self::Field(Cow::Borrowed(field))
+impl From<&str> for PathSegment {
+    fn from(field: &str) -> Self {
+        Self::Field(field.to_owned())
+    }
+}
+
+impl From<&String> for PathSegment {
+    fn from(field: &String) -> Self {
+        Self::Field(field.clone())
     }
 }
 
 impl From<String> for PathSegment {
     fn from(field: String) -> Self {
-        Self::Field(Cow::Owned(field))
+        Self::Field(field)
     }
 }
 
@@ -119,7 +124,8 @@ impl<E: Error> Error for Located<E> {
 /// Records which field or item the errors of a check are about.
 ///
 /// `outcome` can be a `Result<T, E>` or a `Validation<T, E>`. If its errors already
-/// have a path, use [`within`] instead.
+/// have a path, use [`within`] instead. `segment` is only converted after a failure, so
+/// naming a field costs nothing when the check succeeds.
 ///
 /// ```
 /// use letbang::at;
