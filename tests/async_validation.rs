@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use futures::channel::oneshot;
 use futures::executor::block_on;
 use futures::FutureExt;
-use letbang::{async_validation, validate_all, validation, Validation};
+use letbang::{async_validation, validate_all, validate_all_async, validation, Validation};
 
 async fn positive(value: i32) -> Result<i32, String> {
     if value > 0 {
@@ -187,4 +187,69 @@ fn validate_all_checks_every_item_and_accepts_validations() {
             "bad: c".to_owned(),
         ])
     );
+}
+
+#[test]
+fn validate_all_async_collects_values_or_errors_in_item_order() {
+    let check = |pairs: [[i32; 2]; 2]| {
+        block_on(async_validation! {
+            let! first = positive(pairs[0][0]);
+            and! sums = validate_all_async(pairs, both_positive);
+            return (first, sums);
+        })
+    };
+
+    assert_eq!(check([[1, 2], [3, 4]]), Ok((1, vec![3, 7])));
+    assert_eq!(
+        check([[-1, 2], [-3, -4]]),
+        Err(vec![
+            "-1 is not positive".to_owned(),
+            "-1 is not positive".to_owned(),
+            "-3 is not positive".to_owned(),
+            "-4 is not positive".to_owned(),
+        ])
+    );
+}
+
+#[test]
+fn validate_all_async_accepts_an_empty_list() {
+    let values = block_on(validate_all_async([], positive));
+
+    assert_eq!(values, Ok::<_, Vec<String>>(vec![]));
+}
+
+#[test]
+fn validate_all_async_runs_checks_concurrently_and_finishes_them_after_a_failure() {
+    let (first_sender, first) = oneshot::channel::<&str>();
+    let (second_sender, second) = oneshot::channel::<&str>();
+    let started = Cell::new(0);
+    let mut computation = Box::pin(validate_all_async([first, second], |receiver| {
+        started.set(started.get() + 1);
+        async move { Err::<(), _>(receiver.await.unwrap_or("sender dropped")) }
+    }));
+
+    assert_eq!(started.get(), 0);
+    assert_eq!((&mut computation).now_or_never(), None);
+    assert_eq!(started.get(), 2);
+
+    second_sender.send("second").unwrap();
+    assert_eq!((&mut computation).now_or_never(), None);
+
+    first_sender.send("first").unwrap();
+    let outcome: Option<Validation<Vec<()>, &str>> = (&mut computation).now_or_never();
+    assert_eq!(outcome, Some(Err(vec!["first", "second"])));
+}
+
+#[test]
+fn validate_all_async_is_send_when_its_contents_are() {
+    fn require_send<F: Future + Send>(future: F) -> F {
+        future
+    }
+    let computation = require_send(async_validation! {
+        let! values = validate_all_async(vec![1, 2], positive);
+        return values;
+    });
+
+    let values: Validation<_, String> = block_on(computation);
+    assert_eq!(values, Ok(vec![1, 2]));
 }

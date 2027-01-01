@@ -1,4 +1,4 @@
-//! What the concurrent joins behind `and!` share.
+//! What the concurrent joins share.
 //!
 //! They use only standard future types, so they work with any executor.
 //!
@@ -13,7 +13,7 @@ use std::task::{Context, Poll};
 use pin_project_lite::pin_project;
 
 pin_project! {
-    /// One side of a group, keeping its output until the other side is ready.
+    /// One computation of a group, keeping its output until the others are ready.
     pub(crate) struct Side<C>
     where
         C: Future,
@@ -44,6 +44,11 @@ impl<C: Future> Side<C> {
             }
         }
         side.output
+    }
+
+    /// The output, if the computation has finished.
+    pub(crate) fn into_output(self) -> Option<C::Output> {
+        self.output
     }
 }
 
