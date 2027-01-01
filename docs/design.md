@@ -29,6 +29,13 @@ errors in one list, while `async_result!` joins the futures and awaits them toge
 `async_validation!` does both: it awaits a join that also continues after a failure, and
 then collects the errors.
 
+A `result!` or `async_result!` block that starts with its return type also passes each
+error through `From::from`. This is not the default, because the compiler could then no
+longer infer the error type of a block from its steps, and never that of a `try!` body,
+whose error only its handler sees. An `async` block cannot declare its return type, so
+each `return` states it instead. Steps joined by `and!` are converted before the join,
+which needs them to have one error type.
+
 **Builder lowering** is used by `builder!`. Each step becomes a method call on the
 builder, with the rest of the block as a closure:
 

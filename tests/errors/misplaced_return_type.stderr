@@ -1,0 +1,11 @@
+error: a return type can only be at the start of a `result!` or `async_result!` block
+ --> tests/errors/misplaced_return_type.rs:5:9
+  |
+5 |         -> Option<_>;
+  |         ^
+
+error: a return type can only be at the start of a `result!` or `async_result!` block
+  --> tests/errors/misplaced_return_type.rs:10:9
+   |
+10 |         -> Result<_, ()>;
+   |         ^

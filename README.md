@@ -63,6 +63,49 @@ builder, followed by the steps, and has a few more [limitations](#limitations).
 The library includes only `ResultBuilder` and `OptionBuilder`, which match
 `result!` and `option!`, for code that is generic over builders.
 
+### Mixed error types
+
+All steps of a `result!` or `async_result!` block have the same error type. To mix
+them, start the block with its return type. The error of each step is then converted
+with `From`, as `?` does:
+
+```rust
+use letbang::result;
+use std::num::{ParseFloatError, ParseIntError};
+
+#[derive(Debug, PartialEq)]
+enum OrderError {
+    Count(ParseIntError),
+    Price(ParseFloatError),
+}
+
+impl From<ParseIntError> for OrderError {
+    fn from(error: ParseIntError) -> Self {
+        Self::Count(error)
+    }
+}
+
+impl From<ParseFloatError> for OrderError {
+    fn from(error: ParseFloatError) -> Self {
+        Self::Price(error)
+    }
+}
+
+let total = |count: &str, price: &str| result! {
+    -> Result<_, OrderError>;
+    let! count = count.parse::<u32>();
+    let! price = price.parse::<f64>();
+    return f64::from(count) * price;
+};
+
+assert_eq!(total("2", "1.5"), Ok(3.0));
+assert!(matches!(total("two", "1.5"), Err(OrderError::Count(_))));
+```
+
+The type can be any alias of `Result`, such as `std::io::Result<_>`, and its error can
+be a `Box<dyn Error>`. In a `try!`, the handler receives the converted error. As with
+`?`, a literal `Ok(1)` as a step needs its error type, as in `Ok::<_, OrderError>(1)`.
+
 ### Validation
 
 In a `validation!` block, steps joined by `and!` are all checked, and their errors
@@ -290,6 +333,7 @@ smaller builder without the traits.
 
 | Form | Meaning |
 |---|---|
+| `-> Result<_, Error>;` | Convert the errors of steps; only first in `result!` and `async_result!` |
 | `let pattern = value;` | Bind an ordinary value |
 | `let! pattern = step;` | Run a step and bind its value |
 | `and! pattern = step;` | Bind an independent step; must follow a `let!` or `and!` |
@@ -351,7 +395,7 @@ assert_eq!(recovered, Ok(7));
   `loop` without a final `;`, must be inside braces, as in `{ ... };`.
 - **Control flow:** `?`, `return`, `break`, `continue`, and `.await` cannot leave
   an expression inside a block, and are compile errors. Use `let!` in place of
-  `?`. They still work within a closure, `async` block, or ordinary loop. The
+  `?`, with a [return type](#mixed-error-types) to convert errors. They still work within a closure, `async` block, or ordinary loop. The
   check cannot see into the arguments of other macros, such as `vec![x?]`.
 - **Negation:** a macro cannot see spaces, so `match !x`, `return !x`, and
   `yield !x` mean `match! x`, `return! x`, and `yield! x`. Write `match (!x)`.

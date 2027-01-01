@@ -16,9 +16,9 @@ pin_project! {
         R: Future,
     {
         #[pin]
-        left: Side<L>,
+        left: Side<L, L::Output>,
         #[pin]
-        right: Side<R>,
+        right: Side<R, R::Output>,
     }
 }
 

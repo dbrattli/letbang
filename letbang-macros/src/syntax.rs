@@ -6,6 +6,9 @@ use crate::flow::{always_returns, contains_yield, end_without_value};
 
 const MISPLACED_AND: &str = "`and!` must directly follow a `let!` or another `and!`";
 
+const MISPLACED_RETURN_TYPE: &str =
+    "a return type can only be at the start of a `result!` or `async_result!` block";
+
 const MISSING_WITH: &str = "expected `with` and a handler after the body of `try!`";
 
 const UNKNOWN_STATEMENT: &str = "expected `let`, `let!`, `do!`, `while!`, `for!`, `if`, `match`, \
@@ -116,6 +119,12 @@ pub(crate) enum Statement {
 
 pub(crate) struct CeBody {
     pub(crate) statements: Vec<Statement>,
+}
+
+/// A block that may start with its return type, as in `-> Result<_, Error>;`.
+pub(crate) struct TypedBody {
+    pub(crate) returns: Option<Type>,
+    pub(crate) body: CeBody,
 }
 
 fn statement_kind(input: ParseStream<'_>) -> StatementKind {
@@ -433,6 +442,7 @@ fn parse_statement(input: ParseStream<'_>, place: Place) -> syn::Result<Statemen
         StatementKind::Try if input.peek2(Token![!]) => parse_try_with(input),
         StatementKind::Return if input.peek2(Token![!]) => parse_return_computation(input),
         StatementKind::Return => parse_return(input),
+        StatementKind::Unknown if input.peek(Token![->]) => Err(input.error(MISPLACED_RETURN_TYPE)),
         StatementKind::Unknown => parse_plain(input),
         _ => Err(input.error(UNKNOWN_STATEMENT)),
     }
@@ -456,6 +466,20 @@ impl Parse for CeBody {
         });
 
         Ok(Self { statements })
+    }
+}
+
+impl Parse for TypedBody {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let returns = if input.parse::<Option<Token![->]>>()?.is_some() {
+            let returns = input.parse()?;
+            input.parse::<Token![;]>()?;
+            Some(returns)
+        } else {
+            None
+        };
+        let body = input.parse()?;
+        Ok(Self { returns, body })
     }
 }
 
@@ -504,6 +528,16 @@ mod tests {
             .collect();
 
         assert_eq!(group_sizes, [2, 0]);
+    }
+
+    #[test]
+    fn a_block_can_start_with_its_return_type() {
+        let parse = |source| syn::parse_str::<TypedBody>(source).map(|body| body.returns.is_some());
+
+        assert!(parse("-> Result<_, E>; return 1;").unwrap());
+        assert!(!parse("return 1;").unwrap());
+        assert!(parse("-> Result<_, E> return 1;").is_err());
+        assert!(parse("return 1; -> Result<_, E>;").is_err());
     }
 
     #[test]
