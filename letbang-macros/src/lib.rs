@@ -22,7 +22,7 @@ mod validation_group;
 /// Runs steps in order, stopping at the first `Err`.
 ///
 /// Steps are a `Result<T, E>`, and so is the block. All steps have the same error
-/// type, which is not converted as `?` does.
+/// type, unless the block starts with its return type.
 ///
 /// ```
 /// use letbang::result;
@@ -40,10 +40,29 @@ mod validation_group;
 /// assert_eq!(quarter(8), Ok(2));
 /// assert_eq!(quarter(6), Err("3 is odd".to_owned()));
 /// ```
+///
+/// With a return type, which can be any alias of `Result`, the error of each step is
+/// converted with `From`, as `?` does:
+///
+/// ```
+/// use std::error::Error;
+/// use letbang::result;
+///
+/// let sum = |a: &str, b: &str| result! {
+///     -> Result<_, Box<dyn Error>>;
+///     let! a = a.parse::<i32>();
+///     let! b = b.parse::<f64>();
+///     return f64::from(a) + b;
+/// };
+///
+/// assert_eq!(sum("1", "0.5").unwrap(), 1.5);
+/// assert_eq!(sum("1", "x").unwrap_err().to_string(), "invalid float literal");
+/// ```
 #[proc_macro]
 pub fn result(input: TokenStream) -> TokenStream {
-    let body = parse_macro_input!(input as syntax::CeBody);
-    direct_lowering::expand_direct(body, direct_lowering::DirectKind::Result).into()
+    let syntax::TypedBody { returns, body } = parse_macro_input!(input as syntax::TypedBody);
+    let kind = direct_lowering::DirectKind::Result(returns.as_ref());
+    direct_lowering::expand_direct(body, kind).into()
 }
 
 /// Runs steps in order, stopping at the first `None`.
@@ -101,6 +120,9 @@ pub fn validation(input: TokenStream) -> TokenStream {
 /// takes ownership of the variables it uses, like `async move`, and its future
 /// is `Send` when everything it holds is.
 ///
+/// The block can start with its return type, such as `-> Result<_, Error>;`, to
+/// convert the errors of its steps, as in `result!`.
+///
 /// ```
 /// use letbang::async_result;
 ///
@@ -118,8 +140,9 @@ pub fn validation(input: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro]
 pub fn async_result(input: TokenStream) -> TokenStream {
-    let body = parse_macro_input!(input as syntax::CeBody);
-    direct_lowering::expand_direct(body, direct_lowering::DirectKind::AsyncResult).into()
+    let syntax::TypedBody { returns, body } = parse_macro_input!(input as syntax::TypedBody);
+    let kind = direct_lowering::DirectKind::AsyncResult(returns.as_ref());
+    direct_lowering::expand_direct(body, kind).into()
 }
 
 /// Validates in asynchronous steps, as a future of a `Validation`.

@@ -171,13 +171,14 @@ fn lower_bind(
 ) -> TokenStream2 {
     let builder = &context.builder;
     let value = format_ident!("__ce_value", span = Span::mixed_site());
+    let merge = |span, left, right| {
+        let builder = context.builder_at(span);
+        quote_spanned! {span=> #builder.merge(#left, #right) }
+    };
     let BindingGroup {
         computation,
         declarations,
-    } = merge_group(binding, and_bindings, &value, &|span, left, right| {
-        let builder = context.builder_at(span);
-        quote_spanned! {span=> #builder.merge(#left, #right) }
-    });
+    } = merge_group(binding, and_bindings, &value, &|step| quote!(#step), &merge);
     let rest = lower_builder(remaining, context);
 
     quote! {

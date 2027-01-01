@@ -2,6 +2,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::{format_ident, quote};
+use syn::Expr;
 
 use crate::syntax::{AndBinding, Binding};
 
@@ -34,28 +35,29 @@ pub(crate) fn group_bindings<'a>(
 ///
 /// Groups nest to the right: `a, b, c` becomes `merge(a, merge(b, c))`, which is
 /// taken apart one binding at a time so that each can have its own annotation.
-/// Computations are still evaluated in source order. `merge` also receives the
-/// span of the `and!`, for reporting errors there.
+/// Computations are still evaluated in source order. Each is first passed through
+/// `prepare`. `merge` also receives the span of the `and!`, for reporting errors there.
 pub(crate) fn merge_group(
     binding: &Binding,
     and_bindings: &[AndBinding],
     value: &Ident,
+    prepare: &dyn Fn(&Expr) -> TokenStream2,
     merge: &dyn Fn(Span, TokenStream2, TokenStream2) -> TokenStream2,
 ) -> BindingGroup {
-    let expression = &binding.expression;
+    let expression = prepare(&binding.expression);
     let Some((next, remaining)) = and_bindings.split_first() else {
         return BindingGroup {
-            computation: quote!(#expression),
+            computation: expression,
             declarations: declare(binding, &quote!(#value)),
         };
     };
-    let rest = merge_group(&next.binding, remaining, value, merge);
+    let rest = merge_group(&next.binding, remaining, value, prepare, merge);
     let rest_declarations = rest.declarations;
     let first = format_ident!("__ce_first", span = Span::mixed_site());
     let declaration = declare(binding, &quote!(#first));
 
     BindingGroup {
-        computation: merge(next.keyword.span(), quote!(#expression), rest.computation),
+        computation: merge(next.keyword.span(), expression, rest.computation),
         declarations: quote! {
             let (#first, #value) = #value;
             #declaration
