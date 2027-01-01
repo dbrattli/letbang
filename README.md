@@ -200,7 +200,44 @@ assert_eq!(
 );
 ```
 
-In both, a step that is not asynchronous can be wrapped in `std::future::ready`.
+To check every item of a list concurrently, use `validate_all_async`, which is
+`validate_all` for an asynchronous check:
+
+```rust
+use futures::executor::block_on;
+use letbang::{async_validation, validate_all_async};
+
+async fn free_name(name: &str) -> Result<&str, String> {
+    match name {
+        "ada" => Err(format!("{name} is taken")),
+        _ => Ok(name),
+    }
+}
+
+async fn free_email(email: &str) -> Result<&str, String> {
+    match email {
+        "ada@example.com" => Err(format!("{email} is in use")),
+        _ => Ok(email),
+    }
+}
+
+let account = async_validation! {
+    let! name = free_name("ada");
+    and! emails = validate_all_async(["ada@example.com", "ada@example.org"], free_email);
+    return (name, emails);
+};
+
+assert_eq!(
+    block_on(account),
+    Err(vec!["ada is taken".to_owned(), "ada@example.com is in use".to_owned()])
+);
+```
+
+Every check starts at once, so split a long list into parts if the checks use a limited
+resource, such as connections.
+
+In both kinds of block, a step that is not asynchronous can be wrapped in
+`std::future::ready`.
 
 ### Sequences
 
@@ -327,7 +364,7 @@ assert_eq!(recovered, Ok(7));
   be used again after it, nor one used in a `try!` body in its handler, unless it
   is `Copy` or a reference.
 - **Validation in loops:** a failure stops the loop, so later items are not
-  checked. Use `validate_all` to check them all.
+  checked. Use `validate_all` or `validate_all_async` to check them all.
 - **Partial returns in `builder!`:** a branch of an `if` or `match` must either always `return`
   or never do so.
 - **Long `builder!` blocks:** steps nest, so a block with more than about 125 of

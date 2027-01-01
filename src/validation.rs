@@ -1,5 +1,9 @@
 //! Validation that accumulates errors across independent `and!` bindings.
 
+use std::future::IntoFuture;
+
+use crate::concurrent::join_all;
+
 /// A validated value, or every error found while validating it.
 pub type Validation<T, E> = Result<T, Vec<E>>;
 
@@ -69,7 +73,8 @@ where
 /// Checks every item, collecting the values, or the errors of all that fail.
 ///
 /// `check` can return a `Result<T, E>` or a `Validation<T, E>`. To stop at the
-/// first error instead, collect an iterator into a `Result<Vec<T>, E>`.
+/// first error instead, collect an iterator into a `Result<Vec<T>, E>`. For an
+/// asynchronous `check`, use [`validate_all_async`].
 ///
 /// ```
 /// use letbang::validate_all;
@@ -100,4 +105,47 @@ where
     } else {
         Err(errors)
     }
+}
+
+/// Checks every item concurrently, collecting the values, or the errors of all that fail.
+///
+/// This is [`validate_all`] for an asynchronous `check`. All checks finish, also
+/// after a failure, and the values or errors are in the order of the items.
+///
+/// Nothing runs until the future is awaited. Then every check starts at once, so
+/// split a long list into parts if they use a limited resource, such as connections.
+/// All checks share one task, and each is polled whenever any of them wakes it.
+///
+/// ```
+/// use futures::executor::block_on;
+/// use letbang::validate_all_async;
+///
+/// async fn free_email(email: &str) -> Result<&str, String> {
+///     if email.starts_with("ada@") {
+///         Err(format!("{email} is in use"))
+///     } else {
+///         Ok(email)
+///     }
+/// }
+///
+/// let check = |emails| block_on(validate_all_async(emails, free_email));
+///
+/// assert_eq!(check(["bob@a.com", "eve@a.com"]), Ok(vec!["bob@a.com", "eve@a.com"]));
+/// assert_eq!(
+///     check(["ada@a.com", "ada@b.com"]),
+///     Err(vec!["ada@a.com is in use".to_owned(), "ada@b.com is in use".to_owned()])
+/// );
+/// ```
+pub async fn validate_all_async<I, F, T, X, E>(
+    items: I,
+    mut check: impl FnMut(I::Item) -> F,
+) -> Validation<Vec<T>, E>
+where
+    I: IntoIterator,
+    F: IntoFuture<Output = Result<T, X>>,
+    X: IntoErrors<E>,
+{
+    let checks = items.into_iter().map(|item| check(item).into_future());
+    let outcomes = join_all(checks).await;
+    validate_all(outcomes, |outcome| outcome)
 }
