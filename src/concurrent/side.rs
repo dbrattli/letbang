@@ -6,6 +6,7 @@
 //! every step of a group, since groups are nested. These futures store each step
 //! once.
 
+use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -14,17 +15,16 @@ use pin_project_lite::pin_project;
 
 pin_project! {
     /// One computation of a group, keeping its output until the others are ready.
-    pub(crate) struct Side<C>
-    where
-        C: Future,
-    {
+    ///
+    /// What it keeps, `T`, is the whole output or only the part worth keeping.
+    pub(crate) struct Side<C, T> {
         #[pin]
         computation: C,
-        output: Option<C::Output>,
+        output: Option<T>,
     }
 }
 
-impl<C: Future> Side<C> {
+impl<C: Future, T> Side<C, T> {
     pub(crate) fn new(computation: C) -> Self {
         Self {
             computation,
@@ -33,22 +33,38 @@ impl<C: Future> Side<C> {
     }
 
     /// Makes progress unless already finished, and returns where the output goes.
+    ///
+    /// `accept` decides what to keep of the output, or fails without keeping anything.
+    pub(crate) fn try_advance<E>(
+        self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        accept: impl FnOnce(C::Output) -> Result<T, E>,
+    ) -> Result<&mut Option<T>, E> {
+        let side = self.project();
+        if side.output.is_none() {
+            if let Poll::Ready(output) = side.computation.poll(context) {
+                *side.output = Some(accept(output)?);
+            }
+        }
+        Ok(side.output)
+    }
+
+    /// The output, if the computation has finished.
+    pub(crate) fn into_output(self) -> Option<T> {
+        self.output
+    }
+}
+
+impl<C: Future> Side<C, C::Output> {
+    /// Like `try_advance`, keeping the whole output.
     pub(crate) fn advance(
         self: Pin<&mut Self>,
         context: &mut Context<'_>,
     ) -> &mut Option<C::Output> {
-        let side = self.project();
-        if side.output.is_none() {
-            if let Poll::Ready(output) = side.computation.poll(context) {
-                *side.output = Some(output);
-            }
+        match self.try_advance(context, Ok::<_, Infallible>) {
+            Ok(output) => output,
+            Err(never) => match never {},
         }
-        side.output
-    }
-
-    /// The output, if the computation has finished.
-    pub(crate) fn into_output(self) -> Option<C::Output> {
-        self.output
     }
 }
 

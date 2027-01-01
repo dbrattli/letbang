@@ -12,7 +12,7 @@ use super::side::Side;
 pub(crate) async fn join_all<F: Future>(
     computations: impl IntoIterator<Item = F>,
 ) -> Vec<F::Output> {
-    let mut sides: Vec<Side<Pin<Box<F>>>> = computations
+    let mut sides: Vec<Side<Pin<Box<F>>, F::Output>> = computations
         .into_iter()
         .map(|computation| Side::new(Box::pin(computation)))
         .collect();

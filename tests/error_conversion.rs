@@ -209,3 +209,20 @@ fn a_converting_future_is_send_and_can_borrow_earlier_values() {
 
     assert_eq!(block_on(computation), Ok(4.0));
 }
+
+#[test]
+fn a_group_is_send_even_if_the_converted_error_is_not() {
+    fn require_send<F: Future + Send>(future: F) -> F {
+        future
+    }
+    let computation = require_send(async_result! {
+        -> Result<_, Box<dyn Error>>;
+        let! a = ready(int("1"));
+        and! b = ready(float("0.5"));
+        and! c = ready(int("2"));
+        let! () = ready(not_negative(a).map_err(|_| "negative"));
+        return f64::from(a + c) + b;
+    });
+
+    assert_eq!(block_on(computation).unwrap(), 3.5);
+}
