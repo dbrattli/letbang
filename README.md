@@ -160,6 +160,43 @@ assert_eq!(
 );
 ```
 
+#### Naming the field
+
+To tell which part of the input each error is about, wrap a check in `at`. Errors that
+already have a path, from a nested block or a list, get a longer one with `within`:
+
+```rust
+use letbang::{at, validate_all, validation, within, Located, Validation};
+
+fn required(input: &str) -> Result<&str, String> {
+    if input.is_empty() {
+        Err("is empty".to_owned())
+    } else {
+        Ok(input)
+    }
+}
+
+fn post<'a>(title: &'a str, tags: &[&'a str]) -> Validation<(&'a str, Vec<&'a str>), Located<String>> {
+    validation! {
+        let! title = at("title", required(title));
+        and! tags = within("tags", validate_all(tags.iter().enumerate(), |(index, tag)| {
+            at(index, required(tag))
+        }));
+        return (title, tags);
+    }
+}
+
+let errors = post("", &["rust", ""]).unwrap_err();
+let messages: Vec<_> = errors.iter().map(|error| error.to_string()).collect();
+
+assert_eq!(messages, ["title: is empty", "tags[1]: is empty"]);
+```
+
+A `Located` error has the original `error` and its `path`, whose segments can be used to
+match errors with the fields of a form. For an error about the input as a whole, such as
+two passwords that differ, use `Located::whole`. An asynchronous check is wrapped as in
+`async { at("name", free_name(name).await) }`.
+
 ### Async
 
 `async_result!` runs asynchronous steps in order, or concurrently with `and!`.

@@ -1,8 +1,12 @@
 //! Validation that accumulates errors across independent `and!` bindings.
 
+mod located;
+
 use std::future::IntoFuture;
 
 use crate::concurrent::join_all;
+
+pub use located::{at, within, ErrorPath, Located, PathSegment};
 
 /// A validated value, or every error found while validating it.
 pub type Validation<T, E> = Result<T, Vec<E>>;
