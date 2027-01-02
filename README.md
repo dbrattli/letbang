@@ -1,12 +1,8 @@
-# letbang: an error handling and validation DSL for Rust
+# letbang: validation that reports every error
 
-`letbang` helps where `?` falls short: when you want every error and not only the
-first, or need to run async steps concurrently. You write steps in order with `let!`,
-join independent ones with `and!`, and the kind of block decides how failures are
-handled. The idea comes from F# computation expressions, and you can also
-[write your own](#your-own) kind of block.
-
-For example, `?` stops at the first error, but a form should report all of them:
+`?` stops at the first error, but a form, a configuration file, or a command line should
+report all of them. `letbang` checks independent steps together and collects their errors,
+in ordinary and async code:
 
 ```rust
 use letbang::validation;
@@ -32,6 +28,10 @@ let person = validation! {
 assert_eq!(person, Err(vec!["name is empty", "age is not a number"]));
 ```
 
+`let!` runs a step and `and!` joins an independent one, so both problems are reported. The
+syntax comes from F# computation expressions, and there are [other blocks](#other-blocks)
+for more than validation.
+
 `letbang` is experimental, and its API may change between releases. It borrows
 ideas from F#, but does not accept F# source code.
 
@@ -51,70 +51,7 @@ most dependencies:
 cargo add letbang --no-default-features
 ```
 
-## Blocks
-
-Six macros need no builder. Five of them handle failures, and expand to ordinary
-statements:
-
-| Macro | Each step is a | Behavior | `and!` |
-|---|---|---|---|
-| `validation!` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
-| `async_validation!` | Future of either of those | Awaits steps, collects errors | Runs every step concurrently |
-| `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
-| `result!` | `Result<T, E>` | Stops at the first `Err` | No |
-| `option!` | `Option<T>` | Stops at the first `None` | No |
-
-The sixth, [`seq!`](#sequences), produces a lazy sequence of items.
-
-`builder!` is for [writing your own](#your-own) kind of block. It starts with a
-builder, followed by the steps, and has a few more [limitations](#limitations).
-The library includes only `ResultBuilder` and `OptionBuilder`, which match
-`result!` and `option!`, for code that is generic over builders.
-
-### Mixed error types
-
-All steps of a `result!` or `async_result!` block have the same error type. To mix
-them, start the block with its return type. The error of each step is then converted
-with `From`, as `?` does:
-
-```rust
-use letbang::result;
-use std::num::{ParseFloatError, ParseIntError};
-
-#[derive(Debug, PartialEq)]
-enum OrderError {
-    Count(ParseIntError),
-    Price(ParseFloatError),
-}
-
-impl From<ParseIntError> for OrderError {
-    fn from(error: ParseIntError) -> Self {
-        Self::Count(error)
-    }
-}
-
-impl From<ParseFloatError> for OrderError {
-    fn from(error: ParseFloatError) -> Self {
-        Self::Price(error)
-    }
-}
-
-let total = |count: &str, price: &str| result! {
-    -> Result<_, OrderError>;
-    let! count = count.parse::<u32>();
-    let! price = price.parse::<f64>();
-    return f64::from(count) * price;
-};
-
-assert_eq!(total("2", "1.5"), Ok(3.0));
-assert!(matches!(total("two", "1.5"), Err(OrderError::Count(_))));
-```
-
-The type can be any alias of `Result`, such as `std::io::Result<_>`, and its error can
-be a `Box<dyn Error>`. In a `try!`, the handler receives the converted error. As with
-`?`, a literal `Ok(1)` as a step needs its error type, as in `Ok::<_, OrderError>(1)`.
-
-### Validation
+## Validation
 
 In a `validation!` block, steps joined by `and!` are all checked, and their errors
 are collected in source order. They cannot use each other's values. A later `let!`
@@ -193,7 +130,7 @@ assert_eq!(column("age\n36"), Ok(("age", vec![36])));
 assert_eq!(column(""), Err(vec!["file is empty".to_owned()]));
 ```
 
-#### Naming the field
+### Naming the field
 
 To tell which part of the input each error is about, wrap a check in `at`. Errors that
 already have a path, from a nested block or a list, get a longer one with `within`:
@@ -233,55 +170,7 @@ two passwords that differ, use `Located::whole`. An asynchronous check is wrappe
 Since `at` and `within` return a `Validation`, a block where every step uses them needs its
 error type named, as the signature of `post` does.
 
-### Async
-
-`async_result!` runs asynchronous steps in order, or concurrently with `and!`.
-Steps are ordinary futures of a `Result`, so any `async fn` will do, and they can
-borrow values from earlier steps. It works with any executor:
-
-```rust
-use futures::executor::block_on;
-use letbang::async_result;
-
-struct Shop {
-    discount: u32,
-}
-
-async fn open(name: &str) -> Result<Shop, String> {
-    if name.is_empty() {
-        Err("shop has no name".to_owned())
-    } else {
-        Ok(Shop { discount: 1 })
-    }
-}
-
-async fn price(shop: &Shop, item: &str) -> Result<u32, String> {
-    match item {
-        "tea" => Ok(5 - shop.discount),
-        "cake" => Ok(8 - shop.discount),
-        _ => Err(format!("no {item} here")),
-    }
-}
-
-let total = async_result! {
-    let! shop = open("corner");
-    let! tea = price(&shop, "tea");
-    and! cake = price(&shop, "cake");
-    return tea + cake;
-};
-
-assert_eq!(block_on(total), Ok(11));
-```
-
-Here the two prices are fetched concurrently, once the shop is open. The first
-failure is returned at once, and unfinished steps are dropped, which cancels them
-at their current `.await`. If several steps fail in the same poll, the first in
-source order wins. All steps share one task, so they are concurrent but not
-parallel.
-
-Nothing runs until the future is awaited. Like `async move`, the block takes
-ownership of the variables it uses. Its future is `Send` when everything it holds
-across an `.await` is, so it works with `tokio::spawn`.
+### Async validation
 
 `async_validation!` is `validation!` for asynchronous steps. Those joined by `and!`
 run concurrently, and all of them finish, so that every error is collected:
@@ -352,8 +241,128 @@ assert_eq!(
 Every check starts at once, so split a long list into parts if the checks use a limited
 resource, such as connections.
 
-In both kinds of block, a step that is not asynchronous can be wrapped in
-`std::future::ready`.
+A step that is not asynchronous can be wrapped in `std::future::ready`.
+
+Nothing runs until the future is awaited, and it works with any executor. Like `async move`,
+the block takes ownership of the variables it uses. Its future is `Send` when everything it
+holds across an `.await` is, so it works with `tokio::spawn`. All steps share one task, so
+they are concurrent but not parallel.
+
+## Other blocks
+
+The same syntax works for more than validation:
+
+| Macro | Each step is a | Behavior | `and!` |
+|---|---|---|---|
+| `validation!` | `Result<T, E>` or `Validation<T, E>` | Collects errors | Checks every step |
+| `async_validation!` | Future of either of those | Awaits steps, collects errors | Runs every step concurrently |
+| `async_result!` | Future of a `Result<T, E>` | Awaits steps, stops at the first `Err` | Runs steps concurrently |
+| `result!` | `Result<T, E>` | Stops at the first `Err` | No |
+| `option!` | `Option<T>` | Stops at the first `None` | No |
+| `seq!` | | Produces a lazy [sequence](#sequences) of items | No |
+| `builder!` | Your choice | [Your own](#your-own) kind of block | If the builder supports it |
+
+`builder!` starts with a builder, followed by the steps, and has a few more
+[limitations](#limitations). The library includes only `ResultBuilder` and
+`OptionBuilder`, which match `result!` and `option!`, for code that is generic over
+builders.
+
+### Results and options
+
+**Prefer `?` to `result!` and `option!`.** It does the same with less syntax and fewer
+[limitations](#limitations). The blocks are for when `?` would leave too much: they stop at
+the first failure without returning from the function around them, and a `try!` can
+[recover from it](#syntax).
+
+#### Mixed error types
+
+All steps of a `result!` or `async_result!` block have the same error type. To mix
+them, start the block with its return type. The error of each step is then converted
+with `From`, as `?` does:
+
+```rust
+use letbang::result;
+use std::num::{ParseFloatError, ParseIntError};
+
+#[derive(Debug, PartialEq)]
+enum OrderError {
+    Count(ParseIntError),
+    Price(ParseFloatError),
+}
+
+impl From<ParseIntError> for OrderError {
+    fn from(error: ParseIntError) -> Self {
+        Self::Count(error)
+    }
+}
+
+impl From<ParseFloatError> for OrderError {
+    fn from(error: ParseFloatError) -> Self {
+        Self::Price(error)
+    }
+}
+
+let total = |count: &str, price: &str| result! {
+    -> Result<_, OrderError>;
+    let! count = count.parse::<u32>();
+    let! price = price.parse::<f64>();
+    return f64::from(count) * price;
+};
+
+assert_eq!(total("2", "1.5"), Ok(3.0));
+assert!(matches!(total("two", "1.5"), Err(OrderError::Count(_))));
+```
+
+The type can be any alias of `Result`, such as `std::io::Result<_>`, and its error can
+be a `Box<dyn Error>`. In a `try!`, the handler receives the converted error. As with
+`?`, a literal `Ok(1)` as a step needs its error type, as in `Ok::<_, OrderError>(1)`.
+
+### Async results
+
+`async_result!` runs asynchronous steps in order, or concurrently with `and!`, and stops at
+the first error. For a single group of concurrent steps, `try_join!` from `futures` or
+`tokio` does the same. The block is for mixing such groups with steps that depend on them.
+Steps can borrow values from earlier steps:
+
+```rust
+use futures::executor::block_on;
+use letbang::async_result;
+
+struct Shop {
+    discount: u32,
+}
+
+async fn open(name: &str) -> Result<Shop, String> {
+    if name.is_empty() {
+        Err("shop has no name".to_owned())
+    } else {
+        Ok(Shop { discount: 1 })
+    }
+}
+
+async fn price(shop: &Shop, item: &str) -> Result<u32, String> {
+    match item {
+        "tea" => Ok(5 - shop.discount),
+        "cake" => Ok(8 - shop.discount),
+        _ => Err(format!("no {item} here")),
+    }
+}
+
+let total = async_result! {
+    let! shop = open("corner");
+    let! tea = price(&shop, "tea");
+    and! cake = price(&shop, "cake");
+    return tea + cake;
+};
+
+assert_eq!(block_on(total), Ok(11));
+```
+
+Here the two prices are fetched concurrently, once the shop is open. The first
+failure is returned at once, and unfinished steps are dropped, which cancels them
+at their current `.await`. If several steps fail in the same poll, the first in
+source order wins. In everything else, the block runs like
+[`async_validation!`](#async-validation).
 
 ### Sequences
 
