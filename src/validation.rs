@@ -1,12 +1,10 @@
 //! Validation that accumulates errors across independent `and!` bindings.
 
-mod located;
+pub mod located;
 
 use std::future::IntoFuture;
 
 use crate::concurrent::join_all;
-
-pub use located::{at, within, ErrorPath, Located, PathSegment};
 
 /// A validated value, or every error found while validating it.
 pub type Validation<T, E> = Result<T, Vec<E>>;
@@ -49,7 +47,34 @@ impl<E> IntoErrors<E> for Vec<E> {
     }
 }
 
-/// Converts a step's outcome, which may have a single error.
+/// Turns a result with a single error into a [`Validation`].
+///
+/// The steps of a `validation!` block do not need this, and neither does `return!`.
+/// It is for an ordinary function that returns a `Validation`, where one check gives
+/// a single error. A result that is already a `Validation` is returned unchanged.
+///
+/// ```
+/// use letbang::{into_validation, validate_all, Validation};
+///
+/// fn list(input: Option<&str>) -> Result<&str, String> {
+///     input.ok_or_else(|| "no ports given".to_owned())
+/// }
+///
+/// fn port(input: &str) -> Result<u16, String> {
+///     input.parse().map_err(|_| format!("bad port: {input}"))
+/// }
+///
+/// fn ports(input: Option<&str>) -> Validation<Vec<u16>, String> {
+///     let list = into_validation(list(input))?;
+///     validate_all(list.split(','), port)
+/// }
+///
+/// assert_eq!(ports(None), Err(vec!["no ports given".to_owned()]));
+/// assert_eq!(
+///     ports(Some("80,x,y")),
+///     Err(vec!["bad port: x".to_owned(), "bad port: y".to_owned()])
+/// );
+/// ```
 pub fn into_validation<T, X, E>(result: Result<T, X>) -> Validation<T, E>
 where
     X: IntoErrors<E>,

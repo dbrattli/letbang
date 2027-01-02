@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use letbang::{validation, Validation};
+use letbang::{into_validation, validation, Validation};
 
 fn name(input: &str) -> Result<&str, String> {
     if input.is_empty() {
@@ -127,6 +127,24 @@ fn return_bang_accepts_a_plain_result() {
 
     let several: Validation<&str, String> = validation! { return! email("nope"); };
     assert_eq!(several.unwrap_err().len(), 2);
+}
+
+#[test]
+fn into_validation_accepts_one_error_or_several() {
+    fn adult(input: &str) -> Validation<u8, String> {
+        let age = into_validation(age(input))?;
+        if age < 18 {
+            return Err(vec![format!("{age} is too young")]);
+        }
+        Ok(age)
+    }
+
+    assert_eq!(adult("36"), Ok(36));
+    assert_eq!(adult("old"), Err(vec!["old is not an age".to_owned()]));
+    assert_eq!(adult("7"), Err(vec!["7 is too young".to_owned()]));
+
+    let several: Validation<&str, String> = into_validation(email("nope"));
+    assert_eq!(several, email("nope"));
 }
 
 #[test]

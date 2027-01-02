@@ -168,6 +168,31 @@ assert_eq!(
 );
 ```
 
+In an ordinary function that returns a `Validation`, `into_validation` turns a
+`Result<T, E>` into one, so that `?` works with a single error:
+
+```rust
+use letbang::{into_validation, validate_all, Validation};
+
+fn header(line: Option<&str>) -> Result<&str, String> {
+    line.ok_or_else(|| "file is empty".to_owned())
+}
+
+fn number(line: &str) -> Result<i32, String> {
+    line.parse().map_err(|_| format!("`{line}` is not a number"))
+}
+
+fn column(text: &str) -> Validation<(&str, Vec<i32>), String> {
+    let mut lines = text.lines();
+    let header = into_validation(header(lines.next()))?;
+    let numbers = validate_all(lines, number)?;
+    Ok((header, numbers))
+}
+
+assert_eq!(column("age\n36"), Ok(("age", vec![36])));
+assert_eq!(column(""), Err(vec!["file is empty".to_owned()]));
+```
+
 #### Naming the field
 
 To tell which part of the input each error is about, wrap a check in `at`. Errors that
