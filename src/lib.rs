@@ -20,18 +20,9 @@ pub use letbang_macros::{
 };
 pub use option::OptionBuilder;
 pub use result::ResultBuilder;
-pub use validation::{
-    at, validate_all, validate_all_async, within, ErrorPath, IntoErrors, Located, PathSegment,
-    Validation,
-};
+pub use validation::located::{at, within, ErrorPath, Located, PathSegment};
+pub use validation::{into_validation, validate_all, validate_all_async, IntoErrors, Validation};
 
-/// Functions that macro-generated code calls. Not part of the public API.
 #[cfg(feature = "macros")]
 #[doc(hidden)]
-pub mod __private {
-    pub use crate::concurrent::{convert_error, join as join_futures, merge as merge_futures};
-    pub use crate::plain_statement::require_no_value;
-    pub use crate::seq::sequence;
-    pub use crate::unit_step::require_unit;
-    pub use crate::validation::{collect_errors, into_validation};
-}
+pub mod __private;
