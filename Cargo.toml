@@ -1,6 +1,6 @@
 [package]
 name = "letbang"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Collect every validation error, or run async steps concurrently, with F#-style computation expressions"
@@ -36,7 +36,7 @@ macros = ["dep:letbang-macros"]
 
 [dependencies]
 # Exact, because the macros generate calls to functions in this crate.
-letbang-macros = { version = "=0.3.0", path = "letbang-macros", optional = true }
+letbang-macros = { version = "=0.4.0", path = "letbang-macros", optional = true }
 pin-project-lite = "0.2"
 
 [dev-dependencies]
