@@ -148,6 +148,17 @@ fn into_validation_accepts_one_error_or_several() {
 }
 
 #[test]
+fn into_validation_accepts_a_validation_before_a_question_mark() {
+    fn domain(input: &str) -> Validation<&str, String> {
+        let email = into_validation(email(input))?;
+        Ok(email.split('@').next_back().unwrap_or_default())
+    }
+
+    assert_eq!(domain("ada@example.com"), Ok("example.com"));
+    assert_eq!(domain("nope"), email("nope"));
+}
+
+#[test]
 fn a_try_handler_receives_every_error() {
     let recovered: Validation<usize, String> = validation! {
         try! {

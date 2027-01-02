@@ -53,6 +53,9 @@ impl<E> IntoErrors<E> for Vec<E> {
 /// It is for an ordinary function that returns a `Validation`, where one check gives
 /// a single error. A result that is already a `Validation` is returned unchanged.
 ///
+/// The error keeps its type, and `?` does not convert the errors inside a list. If the
+/// function collects another type of error, convert it first with `map_err`.
+///
 /// ```
 /// use letbang::{into_validation, validate_all, Validation};
 ///
